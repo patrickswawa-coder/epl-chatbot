@@ -462,7 +462,7 @@ if _has_chat:
 
 # 지금 진행 중인 EPL 경기 (API-Football 키가 있고 경기가 있을 때만 보인다)
 _live = get_live_matches()
-if _live:
+if _live and _has_chat:
     st.markdown(live_html(_live, ko_name), unsafe_allow_html=True)
 
 
@@ -568,6 +568,9 @@ if not _has_chat:
         '<div class="hero-hint">평소 말투 그대로 써도 돼요 · 별명(쏘니, 덕배, 맨유)도 알아들어요</div>',
         unsafe_allow_html=True,
     )
+    # 지금 진행 중인 EPL 경기 (API-Football 키가 있고 경기가 있을 때만 보인다)
+    if _live:
+        st.markdown(live_html(_live, ko_name), unsafe_allow_html=True)
 
     st.markdown(
         '<div class="sec-label">TRY ASKING<b>이렇게 물어볼 수 있어요 · 누르면 바로 질문돼요</b></div>',

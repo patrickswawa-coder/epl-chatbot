@@ -18,6 +18,7 @@ TEAM_ALIASES = {
     "brighton & hove albion": "brighton",
     "leicester city": "leicester",
     "ipswich town": "ipswich",
+    "hull city": "hull",
 }
 
 
@@ -27,6 +28,7 @@ API_TEAM_TO_DB = {
     "Wolves": "Wolverhampton Wanderers",
     "Sheffield Utd": "Sheffield United",
     "Nottingham": "Nottingham Forest",
+    "Hull City": "Hull",
 }
 
 

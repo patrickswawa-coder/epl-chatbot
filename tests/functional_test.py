@@ -340,6 +340,7 @@ check(A, "API 팀 이름을 DB 이름으로 맞춤(Newcastle → Newcastle Unite
       and parsed[1]["home"] == "Wolverhampton Wanderers", "")
 html = live.live_html(parsed, __import__("views").ko_name)
 check(A, "카드에 한글 팀명·시간·스코어 표시", all(x in html for x in ("아스널", "뉴캐슬", "67'", "2 - 1", ">HT<")), "")
+check(A, "승격팀 API 표기도 한글로 (Hull City → 헐 시티)", __import__("views").ko_name(live.API_TEAM_FIX.get("Hull City", "Hull City")) == "헐 시티", "")
 
 orig_key = os.environ.pop("API_FOOTBALL_KEY", None)
 live._state.update(matches=[], fetched=0.0, calls=0, error=None)
