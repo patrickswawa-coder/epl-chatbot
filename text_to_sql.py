@@ -1280,6 +1280,12 @@ def check_sql_semantics(question: str, sql: str) -> str | None:
         if f"'{code}'" not in low:
             return f"질문의 시즌은 season = '{code}' 입니다. SQL의 시즌 조건을 확인하세요."
 
+    # "이번 시즌·올 시즌"을 물었는데 시즌 조건이 없으면 지난 시즌 경기까지 섞인다 (배포 앱 점검 중 발견)
+    if re.search(r"이번\s?시즌|올\s?시즌|이번\s?년도", q) and "season" not in low:
+        latest = latest_season_code() or ""
+        return (f"질문의 '이번 시즌'은 최신 시즌입니다. season = '{latest}' 조건을 넣으세요."
+                if latest else "질문의 '이번 시즌'에 맞는 season 조건을 넣으세요.")
+
     # 질문에 기간 표현이 없는데 SQL이 임의로 시즌을 한정하면 엉뚱한 값(예: 최신 시즌 0골)이 나온다
     if re.search(r"season\s*(=|in)", low) and not season_codes(q) and not RECENT_RE.search(q) \
             and not re.search(r"시즌|작년|지난|재작년|\d{4}|\d{2}[-/]\d{2}", q):

@@ -613,6 +613,13 @@ check(A, "팀이 두 개면(맞대결) 판단하지 않음", t.fix_record_claim(
 html_ = matchlist_html(_pd.DataFrame(LROWS, columns=LCOLS))
 check(A, "날짜·팀을 한 칸으로 합친 결과도 경기 목록으로 표시", bool(html_) and "4 - 0" in html_ and "리버풀" in html_)
 
+bad_sql = ("SELECT date || ' ' || home_team || ' vs ' || away_team AS match_label, home_score, away_score FROM matches "
+           "WHERE (home_team = 'Liverpool' OR away_team = 'Liverpool') AND home_score IS NOT NULL ORDER BY date DESC LIMIT 20")
+msg = t.check_sql_semantics(Q, bad_sql)
+check(A, "'이번 시즌' 질문에 시즌 조건이 없는 SQL은 거부", bool(msg) and "2627" in msg, (msg or "")[:40])
+good_sql = bad_sql.replace("WHERE (", "WHERE season = '2627' AND (")
+check(A, "시즌 조건이 있으면 통과", t.check_sql_semantics(Q, good_sql) is None)
+
 # ============================================================
 # 결과 출력·저장
 # ============================================================
