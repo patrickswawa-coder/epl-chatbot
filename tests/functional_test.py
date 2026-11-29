@@ -620,6 +620,10 @@ check(A, "'이번 시즌' 질문에 시즌 조건이 없는 SQL은 거부", bool
 good_sql = bad_sql.replace("WHERE (", "WHERE season = '2627' AND (")
 check(A, "시즌 조건이 있으면 통과", t.check_sql_semantics(Q, good_sql) is None)
 
+variants = ["1승, 1무, 2패", "1승·1무·2패", "1승리 1무승부 2패배"]
+check(A, "쉼표·가운뎃점·'무승부/패배' 표기도 검사", all("2승" in t.fix_record_claim(Q, LCOLS, LROWS, f"리버풀은 {v}입니다.") for v in variants),
+      " / ".join(variants))
+
 # ============================================================
 # 결과 출력·저장
 # ============================================================
