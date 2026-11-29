@@ -625,6 +625,33 @@ check(A, "쉼표·가운뎃점·'무승부/패배' 표기도 검사", all("2승"
       " / ".join(variants))
 
 # ============================================================
+# 17. 관리자 인증 (해시 비교, 연속 실패 잠금, 자동 로그아웃)
+# ============================================================
+A = "17. 관리자 인증"
+import admin_auth as aa  # noqa: E402
+
+aa._reset_for_test()
+H = aa.hash_password("correct-pw")
+check(A, "비밀번호를 해시로 비교(원문 저장 불필요)", len(H) == 64 and "correct-pw" not in H)
+ok, msg = aa.try_login("correct-pw", H, now=1000)
+check(A, "맞는 비밀번호는 로그인", ok)
+msgs = [aa.try_login("wrong", H, now=1000 + i)[1] for i in range(4)]
+check(A, "틀리면 몇 번째 실패인지 안내", "(4/5번 실패)" in msgs[-1], msgs[-1])
+ok, msg = aa.try_login("wrong", H, now=1005)
+check(A, "5번 연속 틀리면 5분 잠금", not ok and "잠갔습니다" in msg and aa.lock_remaining(now=1005) == 300, msg)
+ok, msg = aa.try_login("correct-pw", H, now=1100)
+check(A, "잠긴 동안에는 맞는 비밀번호도 거부", not ok and "잠겨 있습니다" in msg, msg)
+ok, _ = aa.try_login("correct-pw", H, now=1306)
+check(A, "5분이 지나면 다시 로그인 가능", ok and aa.lock_remaining(now=1306) == 0)
+aa.try_login("wrong", H, now=2000)
+aa.try_login("correct-pw", H, now=2001)
+ok_after = [aa.try_login("wrong", H, now=2002 + i)[0] for i in range(4)]
+check(A, "성공하면 실패 횟수 초기화", aa.lock_remaining(now=2010) == 0)
+check(A, "30분 동안 사용하지 않으면 자동 로그아웃", aa.session_expired(1000, now=1000 + 1801) and not aa.session_expired(1000, now=1000 + 1799))
+check(A, "비밀번호 설정이 없으면 로그인 불가", aa.try_login("x", "", now=3000)[0] is False)
+aa._reset_for_test()
+
+# ============================================================
 # 결과 출력·저장
 # ============================================================
 out = ROOT / "tests" / "functional_report.csv"

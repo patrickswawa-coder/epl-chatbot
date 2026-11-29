@@ -17,6 +17,7 @@ epl-chatbot/
 ├── rate_limiter.py           # 호출 제한 (E08): 세션당 분당 5회, 하루 200회
 ├── query_logger.py           # 처리 기록 저장 (app_log.db)
 ├── pages/admin.py            # 관리자 화면 (/admin, 비밀번호 필요)
+├── admin_auth.py             # 관리자 인증: 해시 비교, 5번 실패 시 5분 잠금, 30분 미사용 시 자동 로그아웃
 ├── tests/accuracy_test.py    # 30문항 정확도 테스트 (OpenAI 키 필요)
 ├── tests/fast_path_test.py   # 빠른 경로 정답 대조 테스트 (키 없이 실행)
 ├── tests/functional_test.py  # 기능·예외·통합 테스트 (키 없이 실행)
@@ -59,7 +60,7 @@ pip install -r requirements-collect.txt    # 데이터 수집까지 할 때 (soc
 ```
 OPENAI_API_KEY=sk-...
 API_FOOTBALL_KEY=...            # 자동 수집·보완 수집에 사용 (api-sports.io)
-ADMIN_PASSWORD=원하는비밀번호     # 관리자 화면용
+ADMIN_PASSWORD=원하는비밀번호     # 관리자 화면용 (또는 python admin_auth.py로 만든 ADMIN_PASSWORD_HASH=... 사용 권장)
 # 선택: API_FOOTBALL_SEASON=2025  OPENAI_MODEL=gpt-4o-mini
 ```
 

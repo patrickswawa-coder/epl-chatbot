@@ -1,6 +1,4 @@
 """관리자 화면: 처리 기록 확인 (비밀번호 필요). 주소: /admin"""
-import hashlib
-import hmac
 import os
 from pathlib import Path
 
@@ -21,27 +19,45 @@ st.page_link("app.py", label="챗봇으로 돌아가기")
 st.title("관리자 · 처리 기록")
 
 
-def _same(a: str, b: str) -> bool:
-    salt = b"epl-admin"
-    ha = hashlib.pbkdf2_hmac("sha256", a.encode(), salt, 100_000)
-    hb = hashlib.pbkdf2_hmac("sha256", b.encode(), salt, 100_000)
-    return hmac.compare_digest(ha, hb)
+import time  # noqa: E402
 
+import admin_auth  # noqa: E402
 
-expected = os.getenv("ADMIN_PASSWORD", "")
-if not expected:
-    st.warning(".env 파일에 ADMIN_PASSWORD=원하는비밀번호 를 추가한 뒤 다시 실행하세요.")
+if not admin_auth.expected_hash():
+    st.warning("Secrets 또는 .env에 ADMIN_PASSWORD_HASH(권장) 또는 ADMIN_PASSWORD를 넣은 뒤 다시 실행하세요.")
     st.stop()
+
+# 자동 로그아웃: 30분 동안 아무 동작이 없으면 다시 로그인
+if st.session_state.get("admin_ok") and admin_auth.session_expired(st.session_state.get("admin_active")):
+    st.session_state.admin_ok = False
+    st.session_state.admin_notice = f"{admin_auth.IDLE_TIMEOUT // 60}분 동안 사용하지 않아 자동으로 로그아웃되었습니다."
 
 if not st.session_state.get("admin_ok"):
-    pw = st.text_input("관리자 비밀번호", type="password")
-    if pw:
-        if _same(pw, expected):
+    if st.session_state.get("admin_notice"):
+        st.info(st.session_state.pop("admin_notice"))
+    remain = admin_auth.lock_remaining()
+    if remain:
+        st.error(f"로그인에 연속으로 실패해 잠겨 있습니다. 약 {(remain + 59) // 60}분 뒤에 다시 시도하세요.")
+        st.stop()
+    # 폼으로 받아야 화면이 새로 그려질 때 같은 비밀번호가 다시 제출되지 않는다
+    with st.form("admin_login", clear_on_submit=True):
+        pw = st.text_input("관리자 비밀번호", type="password")
+        submitted = st.form_submit_button("로그인")
+    if submitted:
+        ok, msg = admin_auth.try_login(pw)
+        if ok:
             st.session_state.admin_ok = True
+            st.session_state.admin_active = time.time()
             st.rerun()
-        else:
-            st.error("비밀번호가 맞지 않습니다.")
+        st.error(msg)
     st.stop()
+
+st.session_state.admin_active = time.time()  # 관리자 화면에서 무언가 할 때마다 시간을 새로 잰다
+_c1, _c2 = st.columns([5, 1])
+_c1.caption(f"로그인 상태 · {admin_auth.IDLE_TIMEOUT // 60}분 동안 사용하지 않으면 자동으로 로그아웃됩니다.")
+if _c2.button("로그아웃", use_container_width=True):
+    st.session_state.admin_ok = False
+    st.rerun()
 
 with st.expander("실시간 경기 카드 연결 상태 (API-Football)", expanded=False):
     import live_scores
