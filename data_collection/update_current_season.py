@@ -70,9 +70,16 @@ def upsert_season(schedule, shots, season: str) -> tuple[int, int]:
         match_ids.append(match_id)
         cur.execute(
             """
-            INSERT OR REPLACE INTO matches
+            INSERT INTO matches
             (match_id, season, date, home_team, away_team, home_score, away_score, source)
             VALUES (?, ?, ?, ?, ?, ?, ?, 'understat')
+            ON CONFLICT(match_id) DO UPDATE SET
+                season = excluded.season, date = excluded.date,
+                home_team = excluded.home_team, away_team = excluded.away_team,
+                -- Understat에 아직 스코어가 없으면 football-data.co.uk로 채운 스코어를 지우지 않는다
+                home_score = COALESCE(excluded.home_score, matches.home_score),
+                away_score = COALESCE(excluded.away_score, matches.away_score),
+                source = excluded.source
             """,
             (
                 match_id,

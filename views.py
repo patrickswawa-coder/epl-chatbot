@@ -11,6 +11,7 @@ from html import escape
 import pandas as pd
 
 from database.aliases import PLAYERS, TEAMS
+from database.coverage import goal_coverage
 
 _KO = {db: ko for ko, _, db in PLAYERS}
 _KO.update({db: ko for ko, _, db in TEAMS})
@@ -227,6 +228,9 @@ def season_leaders_html(db_path, limit: int = 5) -> str:
     board = leaderboard_html(df, limit=limit) or ""
     label = f"20{season[:2]}-{season[2:]}" if season and len(season) == 4 else str(season)
     sub = f"{played}경기 진행 · {str(last)[:10]} 기준"
+    cov = goal_coverage()
+    if cov["missing"]:  # 스코어만 있고 득점자가 빠진 경기가 있으면 득점 기록의 실제 기준일을 보여준다
+        sub = f"골 기록 {cov['matches']}경기 · {cov['until']} 기준 (이후 {cov['missing']}경기 득점자 미반영)"
     return (
         '<div class="leaders"><div class="leaders-head">'
         f'<span class="t">TOP SCORERS<b>{escape(label)} 시즌 득점 선두</b></span>'

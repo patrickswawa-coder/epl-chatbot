@@ -35,7 +35,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from database.db_utils import get_connection, init_db
-from database.match_dedupe import find_understat_match
+from database.match_dedupe import db_team, find_understat_match
 
 
 # --------------------------------------------------
@@ -288,8 +288,8 @@ def save_finished_fixture(fixture, events):
                     match_id,
                     season_text,
                     match_date,
-                    teams["home"]["name"],
-                    teams["away"]["name"],
+                    db_team(teams["home"]["name"]),
+                    db_team(teams["away"]["name"]),
                     goals["home"],
                     goals["away"],
                 )
@@ -335,7 +335,7 @@ def save_finished_fixture(fixture, events):
             assist_info = event.get("assist") or {}
 
             minute = event_time.get("elapsed")
-            team_name = team_info.get("name")
+            team_name = db_team(team_info.get("name"))
             player_name = player_info.get("name")
             assist_name = assist_info.get("name")
 

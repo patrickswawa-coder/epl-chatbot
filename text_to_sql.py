@@ -18,6 +18,8 @@ import os
 import re
 import sqlite3
 import time
+import unicodedata
+from functools import lru_cache
 
 from dotenv import load_dotenv
 from openai import (
@@ -38,6 +40,7 @@ from database.aliases import (
     season_codes,
 )
 from database.entity_resolver import format_hint, resolve_entities
+from database.coverage import any_active, card_coverage, card_note, goal_coverage, goal_note, seasons_in_sql, uses_cards
 from database.db_utils import EVENT_SEASON_CODE_FROM, EVENT_SEASON_FROM, MATCH_SEASON_FROM
 from error_codes import MAX_QUESTION_LENGTH, error_message
 
@@ -89,7 +92,7 @@ SCHEMA_DESCRIPTION = """
 - match_id (TEXT, PK)
 - season (TEXT, 형식 주의: "YYYY-YYYY"가 아니라 시작연도 뒤 2자리+종료연도 뒤 2자리,
   예: 2024-2025 시즌 -> "2425", 2019-2020 시즌 -> "1920", 2014-2015 시즌 -> "1415")
-- date (TEXT, YYYY-MM-DD)
+- date (TEXT, 'YYYY-MM-DD HH:MM:SS', 시각은 UTC. 2014-15 이전 시즌은 날짜만 있음. 날짜 비교는 substr(date, 1, 10) 사용)
 - home_team (TEXT)
 - away_team (TEXT)
 - home_score (INTEGER, 아직 치르지 않은 예정 경기는 NULL)
@@ -109,6 +112,8 @@ SCHEMA_DESCRIPTION = """
 - assist_player (TEXT, 어시스트 선수, 없으면 NULL)
 - xg (REAL, Understat 데이터에만 존재)
 - source (TEXT, 'understat' / 'api_football')
+※ 자책골(own_goal)과 카드는 2024-25 시즌 일부 경기에만 있습니다. 그래서 match_events의 goal 개수에는 자책골로 얻은 점수가 빠져 있습니다.
+  팀 득점·실점은 match_events를 세지 말고 matches의 home_score/away_score로 계산하세요.
 
 두 테이블은 match_id로 JOIN 가능.
 """
@@ -240,9 +245,15 @@ SYSTEM_PROMPT = f"""
 10-2. "팀이 넣은 총 골 수"는 matches에서 계산하세요 (상대 팀 골이 섞이지 않도록).
     예: SELECT SUM(CASE WHEN home_team='Chelsea' THEN home_score ELSE away_score END) AS goal_count
         FROM matches WHERE season='2122' AND (home_team='Chelsea' OR away_team='Chelsea')
-10-2-1. "가장 많은 골을 넣은 팀" 같은 팀 득점 순위는 match_events의 team 컬럼으로 계산하세요.
-    예: SELECT team, COUNT(*) AS goal_count FROM match_events WHERE event_type='goal' AND match_id IN (SELECT match_id FROM matches WHERE season='1516') GROUP BY team ORDER BY goal_count DESC LIMIT 1
-    (홈/원정을 UNION ALL로 나눠 세면 한쪽만 집계되는 오류가 생깁니다.)
+10-2-1. "가장 많은 골을 넣은 팀" 같은 팀 득점 순위는 matches에서 홈/원정을 합친 뒤 바깥 쿼리에서 팀별로 SUM 하세요.
+    (match_events를 세면 자책골이 빠지고, UNION ALL만 하고 바깥에서 합치지 않으면 한쪽만 집계됩니다.)
+    예: SELECT team, SUM(goals) AS goal_count FROM (SELECT home_team AS team, home_score AS goals FROM matches WHERE season='1516' AND home_score IS NOT NULL UNION ALL SELECT away_team, away_score FROM matches WHERE season='1516' AND home_score IS NOT NULL) GROUP BY team ORDER BY goal_count DESC LIMIT 1
+10-2-2. 팀 승률은 그 팀 경기만 WHERE로 고른 뒤 백분율로 계산하세요 (분모에 다른 팀 경기가 들어가면 틀립니다).
+    예: SELECT ROUND(100.0 * SUM(CASE WHEN (home_team='Chelsea' AND home_score>away_score) OR (away_team='Chelsea' AND away_score>home_score) THEN 1 ELSE 0 END) / COUNT(*), 1) AS win_rate_percent
+        FROM matches WHERE season='1516' AND (home_team='Chelsea' OR away_team='Chelsea') AND home_score IS NOT NULL
+10-2-3. 팀이 받은 카드는 match_events.team = '팀' 조건으로 세세요 (경기로만 고르면 상대 팀 카드까지 섞입니다).
+10-2-4. 선수의 "첫 골·데뷔골"은 날짜가 가장 이른 골입니다. minute이 아니라 matches.date 순으로 정렬하세요.
+    예: SELECT m.date, m.home_team, m.away_team, e.minute FROM match_events e JOIN matches m ON m.match_id = e.match_id WHERE e.player='Son Heung-Min' AND e.event_type='goal' ORDER BY m.date, e.minute LIMIT 1
 10-3. 두 선수·두 팀을 비교하는 질문은 LIMIT 1을 쓰지 말고 비교 대상 모두의 값을 함께 반환하세요.
 10-4. 질문에 "(DB season: '2021')"처럼 시즌 코드가 붙어 있으면 그 코드를 그대로 season 조건에 사용하세요.
 11. 경기 목록을 보여줄 때 match_id를 그대로 출력하지 말고,
@@ -593,6 +604,35 @@ def _open_readonly_connection():
     return sqlite3.connect(uri, uri=True)
 
 
+def _fold(text) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", str(text)) if unicodedata.category(c) != "Mn").lower()
+
+
+@lru_cache(maxsize=256)
+def _like_regex(pattern: str):
+    parts = [".*" if c == "%" else "." if c == "_" else re.escape(c) for c in _fold(pattern)]
+    return re.compile("".join(parts), re.DOTALL)
+
+
+_fold_cached = lru_cache(maxsize=8192)(_fold)
+
+
+def _like(pattern, value):
+    """악센트를 무시하는 LIKE. GPT가 '%Kante%'라고 써도 DB의 N'Golo Kanté를 찾는다 (예전에는 0골로 답했다)."""
+    if pattern is None or value is None:
+        return None
+    return 1 if _like_regex(str(pattern)).fullmatch(_fold_cached(str(value))) else 0
+
+
+def _authorize(action, arg1, arg2, dbname, source):
+    """SQLite가 실제로 읽는 테이블을 확인한다. 'FROM matches, sqlite_master'처럼 글자 검사를 피하는 조회도 막는다."""
+    if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+        return sqlite3.SQLITE_OK
+    if action == sqlite3.SQLITE_READ and str(arg1).lower() in ALLOWED_TABLES:
+        return sqlite3.SQLITE_OK
+    return sqlite3.SQLITE_DENY
+
+
 def run_sql(sql: str) -> tuple[list, list]:
     """검증된 SELECT SQL을 읽기 전용으로, 제한 시간(5초) 안에서 실행합니다."""
     sql = _validate_sql(sql)
@@ -601,6 +641,9 @@ def run_sql(sql: str) -> tuple[list, list]:
     deadline = time.monotonic() + QUERY_TIMEOUT_SECONDS
     # 약 1만 VM 명령마다 시간 확인 -> 초과하면 0이 아닌 값을 돌려 쿼리를 중단
     conn.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10000)
+
+    conn.create_function("like", 2, _like, deterministic=True)
+    conn.set_authorizer(_authorize)
 
     try:
         cur = conn.cursor()
@@ -648,10 +691,19 @@ def _format_simple_result(
     if value is None:
         return "조회 결과가 없습니다."
 
+    # 값이 이름·날짜거나, 개수가 아닌 값(분·비율·득실차 등)이면 GPT 요약에 맡긴다
+    # (예전에는 top_scorer='Harry Kane' -> "득점은 Harry Kane골입니다", win_rate=57.9 -> "승리 경기는 57.90경기입니다"가 나왔다)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if re.search(r"minute|time|date|year|season|rank|rate|ratio|percent|pct|prob|diff|xg", column):
+        return None
+
     # 예전에는 "질문하신 선수의 득점은 32골입니다", "win_count: 15"처럼
     # 누구·어느 시즌인지 빠지거나 열 이름이 그대로 나왔다.
     # 질문에서 선수·팀·시즌·홈/원정을 읽어 주어를 붙인다.
     names = mentioned_names(question)
+    if len({kind for kind, _ in names}) == 2:
+        return None  # "손흥민이 아스날 상대로 넣은 골"을 "손흥민·아스널의 득점"이라고 말하지 않게 한다
     who = "·".join(ko for _, ko in names[:2])
     codes = season_codes(question)
     season = f"20{codes[0][:2]}-{codes[0][2:]} 시즌" if codes else ""
@@ -674,7 +726,7 @@ def _format_simple_result(
         return f"{lead}어시스트는 {num}개입니다."
     if has("yellow"):
         return f"{lead}{venue}옐로카드는 {num}장입니다."
-    if has("red_card", "red"):
+    if re.search(r"(^|_)red(_|$)", column):  # 'goals_scored' 속의 'red'를 레드카드로 읽지 않게 낱말 단위로 본다
         return f"{lead}{venue}레드카드는 {num}장입니다."
     if has("win"):
         return f"{lead}{venue}승리 경기는 {num}경기입니다."
@@ -682,6 +734,10 @@ def _format_simple_result(
         return f"{lead}{venue}패배 경기는 {num}경기입니다."
     if has("draw"):
         return f"{lead}{venue}무승부 경기는 {num}경기입니다."
+    if has("conceded", "against", "allowed"):
+        if has("avg", "average"):
+            return f"{lead}{venue}경기당 평균 실점은 {num}골입니다."
+        return f"{lead}{venue}실점은 {num}골입니다."
     if has("goal", "score"):
         if has("avg", "average"):
             return f"{lead}{venue}경기당 평균 득점은 {num}골입니다."
@@ -696,12 +752,13 @@ def _format_simple_result(
             josa = "과" if "가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 else "와"
             pre = f"{season} " if season else ""
             return f"{pre}{teams[0]}{josa} {teams[1]}의 맞대결은 {num}경기입니다."
-        return f"{lead}{venue}경기 수는 {num}경기입니다."
+        what = "남은 경기는" if "남은" in question or "remain" in column else "경기 수는"
+        return f"{lead}{venue}{what} {num}경기입니다."
     if has("avg", "average"):
         return f"{lead}평균값은 {num}입니다."
-    if has("max"):
+    if re.search(r"(^|_)max(_|$)", column):
         return f"{lead}최댓값은 {num}입니다."
-    if has("min"):
+    if re.search(r"(^|_)min(_|$)", column):
         return f"{lead}최솟값은 {num}입니다."
     if has("sum", "total"):
         return f"{lead}합계는 {num}입니다."
@@ -1034,6 +1091,10 @@ def generate_insight(
     if re.search(r"어시스트|도움", template) and "assist_player" not in low_isql:
         return None
 
+    # 예정 경기(스코어 NULL)까지 센 경기 수, 일부만 있는 카드 기록은 쓰지 않는다
+    if _includes_unplayed_matches("", low_isql) or uses_cards(low_isql):
+        return None
+
     try:
         insight_sql = _validate_sql(insight_sql)
         insight_columns, insight_rows = run_sql(insight_sql)
@@ -1282,8 +1343,10 @@ def check_sql_semantics(question: str, sql: str) -> str | None:
             return f"질문의 시즌은 season = '{code}' 입니다. SQL의 시즌 조건을 확인하세요."
 
     # "이번 시즌·올 시즌"을 물었는데 시즌 조건이 없으면 지난 시즌 경기까지 섞인다 (배포 앱 점검 중 발견)
-    if re.search(r"이번\s?시즌|올\s?시즌|이번\s?년도", q) and "season" not in low:
-        latest = latest_season_code() or ""
+    latest = latest_season_code() or ""
+    if re.search(r"이번\s?시즌|올\s?시즌|이번\s?년도", q) \
+            and (f"'{latest}'" not in low if latest else "season" not in low) \
+            and not re.search(r"max\s*\(\s*season\s*\)|order\s+by\s+season\s+desc", low):
         return (f"질문의 '이번 시즌'은 최신 시즌입니다. season = '{latest}' 조건을 넣으세요."
                 if latest else "질문의 '이번 시즌'에 맞는 season 조건을 넣으세요.")
 
@@ -1318,11 +1381,45 @@ def check_sql_semantics(question: str, sql: str) -> str | None:
         kinds["team"]
         and not kinds["player"]
         and re.search(r"총 ?(골|득점)|넣은 ?골|골 ?수|득점 ?수", q)
-        and not re.search(r"득점자|누가|누구|어시스트", q)
+        and not re.search(r"득점자|누가|누구|어시스트|선수", q)
         and "from match_events" in low
-        and not re.search(r"\bteam\s*(=|like)", low)
+        and not (re.search(r"\bteam\s*(=|like)", low) and re.search(r"\d\s*분|시간|전반|후반|자책|xg", q, re.I))
     ):
-        return "팀의 총 골 수는 matches의 home_score/away_score 또는 match_events.team 조건으로 계산해야 합니다."
+        return ("팀의 총 골 수는 matches의 home_score/away_score로 계산해야 합니다 (match_events에는 자책골이 빠져 있습니다). "
+                "SUM(CASE WHEN home_team = '팀' THEN home_score ELSE away_score END) 처럼 계산하세요.")
+
+    # 팀 승률인데 그 팀 경기만 고르지 않으면 분모에 리그 전체 경기가 들어간다 (실제 사례: 맨시티 승률 6%)
+    if (
+        len(kinds["team"]) == 1
+        and re.search(r"승률|비율|퍼센트|%|평균|경기당", q)
+        and re.search(r"count\s*\(|avg\s*\(", low)
+        and re.search(r"from\s+matches", low)
+        and "match_events" not in low
+        and not re.search(r"\bwhere\b.*\b(home_team|away_team)\b", low, re.DOTALL)
+    ):
+        return "WHERE에 (home_team = '팀' OR away_team = '팀') 조건을 넣어 그 팀 경기만 분모로 쓰세요."
+
+    # 팀이 받은 카드를 경기로만 고르면 상대 팀 카드까지 섞인다 (실제 사례: 울버햄프턴 옐로카드 45장을 91장으로 답함)
+    if kinds["team"] and not kinds["player"] and uses_cards(low) and not re.search(r"\bteam\s*(=|like|in)", low):
+        return "팀이 받은 카드는 match_events.team = '팀' 조건으로 세어야 합니다 (지금은 상대 팀 카드까지 셉니다)."
+
+    # 선수의 첫 골을 minute 순으로 찾으면 '가장 이른 시간에 넣은 골'이 나온다
+    if kinds["player"] and re.search(r"첫\s?골|데뷔\s?골|첫\s?득점", q) and "match_events" in low and not re.search(r"order\s+by\s+[^;]*date|min\s*\(\s*(m\.|matches\.)?date", low):
+        return "첫 골은 날짜가 가장 이른 골입니다. matches와 JOIN해서 ORDER BY m.date, e.minute LIMIT 1 로 찾으세요."
+
+    # "가장 많은 골을 넣은 팀"을 match_events로 세면 자책골로 얻은 점수가 빠져 실제보다 적게 나온다
+    if (
+        not kinds["player"]
+        and re.search(r"팀|구단|클럽", q)
+        and re.search(r"골|득점", q)
+        and re.search(r"가장|최다|많|순위|상위|top", q, re.I)
+        and not re.search(r"선수|득점자|누가|누구|어시스트|도움|\d\s*분|시간|전반|후반|자책|카드", q)
+        and "from match_events" in low
+    ):
+        return ("팀 득점은 match_events가 아니라 matches 스코어로 계산해야 합니다 (자책골 포함). 예: "
+                "SELECT team, SUM(goals) AS goal_count FROM (SELECT home_team AS team, home_score AS goals FROM matches "
+                "WHERE home_score IS NOT NULL UNION ALL SELECT away_team, away_score FROM matches WHERE home_score IS NOT NULL) "
+                "GROUP BY team ORDER BY goal_count DESC LIMIT 1  (시즌 조건이 있으면 안쪽 두 SELECT에 모두 넣으세요)")
 
     # 한 팀의 총 골을 홈/원정 UNION으로 나눠 세면 결과가 두 줄로 나와 한쪽 값만 답에 쓰인다
     # (실제 사례: 2021-22 시즌 첼시 총 골 76골인데 홈 득점 39골만 답함. 프롬프트 규칙만으로는 막지 못함)
@@ -1446,6 +1543,22 @@ def pre_event_season_note(question: str) -> str | None:
     )
 
 
+GOAL_KIND_RE = re.compile(r"왼발|오른발|헤더|헤딩|프리킥|페널티|패널티|\bPK|필드골|자책", re.I)
+
+
+def unrecorded_goal_note(question: str) -> str | None:
+    """골의 방식(왼발·헤더·페널티킥 등)이나 자책골 수를 물으면 기록이 없다고 안내한다.
+    (예전에는 '손흥민 왼발 골'에 전체 127골을, '자책골'에 0골을 답했다)"""
+    if not (GOAL_KIND_RE.search(question) and re.search(r"골|득점", question)):
+        return None
+    if re.search(r"뭐야|무엇|무슨 뜻|규칙|설명|어떻게|기준|인정|왜|이란|란\?", question):
+        return None  # 규칙을 묻는 질문은 문서 답변으로
+    if not (any(mentioned_kinds(question).values()) or re.search(r"몇|가장|최다|순위|개수|골 ?수|많", question)):
+        return None
+    return ("골을 어떻게 넣었는지(왼발·오른발·헤더·프리킥·페널티킥)와 자책골 수는 데이터베이스에 기록이 없거나 일부만 있어 답할 수 없습니다. "
+            "전체 골 수, 시즌별 골, 득점 시간은 조회할 수 있습니다.")
+
+
 def verify_answer(question: str, columns: list, rows: list, answer: str) -> bool:
     """답변 속 숫자가 조회 결과(또는 질문, 행 개수·순번)에 근거하는지 확인한다."""
     allowed: set[float] = set()
@@ -1468,11 +1581,14 @@ def verify_answer(question: str, columns: list, rows: list, answer: str) -> bool
         if vals:
             allowed.add(float(sum(vals)))
 
+    # 소수는 반올림해 말해도 된다 (예: 12.345 -> 12.35, 12.3, 12). 정수는 정확히 같아야 한다.
+    # (예전에는 값의 0.5%까지 봐줘서 213골을 214골이라고 해도, 2026년을 2031년이라고 해도 통과했다)
+    rounded = {round(a, k) for a in allowed if not a.is_integer() for k in (0, 1, 2, 3)}
+    if "%" in answer or "퍼센트" in answer:  # 0.6364 -> 63.6%
+        rounded |= {round(a * 100, k) for a in allowed if 0 < a < 1 for k in (0, 1, 2)}
+
     for n in _numbers_in(answer):
-        if n in allowed:
-            continue
-        # 소수 반올림 허용 (예: 12.345 -> 12.3)
-        if any(abs(n - a) <= 0.06 + abs(a) * 0.005 for a in allowed):
+        if n in allowed or n in rounded:
             continue
         # 연도·시즌 표기 (예: 2024) 는 질문/결과에 있으면 위에서 통과, 없으면 의심
         return False
@@ -1531,7 +1647,7 @@ def answer_question(
         return fast
 
     # [기록 범위 안내] 2014-15 이전 시즌의 득점자·어시스트·카드 같은 선수 기록은 DB에 없다
-    note = pre_event_season_note(question)
+    note = pre_event_season_note(question) or unrecorded_goal_note(question)
     if note:
         result["answer"] = note
         result["answer_source"] = "db"
@@ -1716,8 +1832,33 @@ def answer_question(
     # --------------------------------------------------------
     # 4) 추가 인사이트 한 줄 (실패해도 메인 답변에 영향 없음)
     # --------------------------------------------------------
+    # 카드 기록은 일부 경기에만 있다. 기록이 없는 시즌을 물었으면 "0장"이라고 답하지 않는다.
+    sql_low = (result.get("sql") or "").lower()
+    if uses_cards(sql_low):
+        asked = seasons_in_sql(sql_low)
+        covered = {c["season"] for c in card_coverage()}
+        if asked and not (asked & covered):
+            result.update(answer=f"{error_message('E04')}\n\n{card_note()}", columns=[], rows=[], error_code="E04")
+            return result
+        if result.get("answer"):
+            result["answer"] += f"\n\n{card_note()}"
+
+    # 골 기록이 경기 결과보다 늦게 들어왔으면, 이번 시즌이 포함된 선수 기록 답변에 알려 준다
+    note = ""
+    if "match_events" in sql_low and not uses_cards(sql_low) and rows:
+        asked = seasons_in_sql(sql_low)
+        players = mentioned_kinds(question)["player"]
+        if (not asked or goal_coverage()["season"] in asked) and (not players or any_active(players)):
+            note = goal_note()
+        # 사전에 없는 선수를 물어 0이 나왔으면 이름을 못 찾았을 수 있다고 알린다
+        if len(rows) == 1 and len(rows[0]) == 1 and rows[0][0] == 0 and not mentioned_names(question) and result.get("answer"):
+            result["answer"] += "\n\n※ 이름을 찾지 못해 0으로 나왔을 수 있습니다. 선수의 영어 이름이나 전체 이름으로 다시 물어보세요."
+            note = ""
+    if note and result.get("answer") and result.get("answer_source") == "db":
+        result["answer"] += f"\n\n{note}"
+
     # "이번 시즌·최근·오늘" 같은 표현은 DB가 어디까지 최신인지 알려 준다
-    if RECENT_RE.search(question) and result.get("answer") and result.get("answer_source") == "db":
+    if RECENT_RE.search(question) and result.get("answer") and result.get("answer_source") == "db" and not note:
         latest = latest_match_date()
         if latest:
             result["answer"] += (

@@ -13,7 +13,9 @@ SELECT COUNT(*) AS goal_count FROM match_events WHERE player = 'Harry Kane' AND 
 SELECT COUNT(*) AS goal_count FROM match_events WHERE player = 'Mohamed Salah' AND event_type = 'goal'",0.0
 4,득점,엘링 홀란드의 EPL 득점 수는?,정답=121,O,,db,"엘링 홀란드 선수의 프리미어리그 통산 득점은 121골입니다.
 
-※ 데이터베이스에 수록된 2014-15 시즌 이후 기록 기준입니다.","-- FAST PATH: goals (GPT 호출 없이 고정 SQL로 조회)
+※ 데이터베이스에 수록된 2014-15 시즌 이후 기록 기준입니다.
+
+※ 골·어시스트 기록은 2026-10-31 경기까지 들어 있습니다. 그 뒤에 치러진 21경기는 스코어만 있어 이번 시즌 선수 기록은 실제보다 적을 수 있습니다.","-- FAST PATH: goals (GPT 호출 없이 고정 SQL로 조회)
 SELECT COUNT(*) AS goal_count FROM match_events WHERE player = 'Erling Haaland' AND event_type = 'goal'",0.0
 5,어시스트,손흥민의 어시스트 개수는?,정답=71,O,,db,"손흥민 선수의 프리미어리그 통산 어시스트는 71개입니다.
 
@@ -33,11 +35,15 @@ SELECT COUNT(*) AS goal_count FROM match_events WHERE player = 'Son Heung-Min' A
 SELECT COUNT(*) AS assist_count FROM match_events WHERE assist_player = 'Kevin De Bruyne' AND event_type = 'goal'",0.0
 9,별명,홀란 골 몇 개야?,정답=121,O,,db,"엘링 홀란드 선수의 프리미어리그 통산 득점은 121골입니다.
 
-※ 데이터베이스에 수록된 2014-15 시즌 이후 기록 기준입니다.","-- FAST PATH: goals (GPT 호출 없이 고정 SQL로 조회)
+※ 데이터베이스에 수록된 2014-15 시즌 이후 기록 기준입니다.
+
+※ 골·어시스트 기록은 2026-10-31 경기까지 들어 있습니다. 그 뒤에 치러진 21경기는 스코어만 있어 이번 시즌 선수 기록은 실제보다 적을 수 있습니다.","-- FAST PATH: goals (GPT 호출 없이 고정 SQL로 조회)
 SELECT COUNT(*) AS goal_count FROM match_events WHERE player = 'Erling Haaland' AND event_type = 'goal'",0.0
 10,별명,브루노 페르난데스 골 수는?,정답=74,O,,db,"브루누 페르난드스 선수의 프리미어리그 통산 득점은 74골입니다.
 
-※ 데이터베이스에 수록된 2014-15 시즌 이후 기록 기준입니다.","-- FAST PATH: goals (GPT 호출 없이 고정 SQL로 조회)
+※ 데이터베이스에 수록된 2014-15 시즌 이후 기록 기준입니다.
+
+※ 골·어시스트 기록은 2026-10-31 경기까지 들어 있습니다. 그 뒤에 치러진 21경기는 스코어만 있어 이번 시즌 선수 기록은 실제보다 적을 수 있습니다.","-- FAST PATH: goals (GPT 호출 없이 고정 SQL로 조회)
 SELECT COUNT(*) AS goal_count FROM match_events WHERE player = 'Bruno Fernandes' AND event_type = 'goal'",0.0
 11,별명,살라 어시스트는 몇 개?,정답=90,O,,db,"모하메드 살라 선수의 프리미어리그 통산 어시스트는 90개입니다.
 
@@ -45,7 +51,9 @@ SELECT COUNT(*) AS goal_count FROM match_events WHERE player = 'Bruno Fernandes'
 SELECT COUNT(*) AS assist_count FROM match_events WHERE assist_player = 'Mohamed Salah' AND event_type = 'goal'",0.0
 12,별명,사카가 넣은 골은 총 몇 개야?,정답=63,O,,db,"부카요 사카 선수의 프리미어리그 통산 득점은 63골입니다.
 
-※ 데이터베이스에 수록된 2014-15 시즌 이후 기록 기준입니다.","-- FAST PATH: goals (GPT 호출 없이 고정 SQL로 조회)
+※ 데이터베이스에 수록된 2014-15 시즌 이후 기록 기준입니다.
+
+※ 골·어시스트 기록은 2026-10-31 경기까지 들어 있습니다. 그 뒤에 치러진 21경기는 스코어만 있어 이번 시즌 선수 기록은 실제보다 적을 수 있습니다.","-- FAST PATH: goals (GPT 호출 없이 고정 SQL로 조회)
 SELECT COUNT(*) AS goal_count FROM match_events WHERE player = 'Bukayo Saka' AND event_type = 'goal'",0.0
 13,시즌,2017-18 시즌 모하메드 살라는 몇 골 넣었어?,정답=32,O,,db,2017-18 시즌 모하메드 살라의 득점은 32골입니다.,"SELECT COUNT(*) AS goal_count
 FROM match_events
@@ -55,7 +63,7 @@ WHERE player LIKE '%Salah%'
       SELECT match_id
       FROM matches
       WHERE season = '1718'
-  )",7.3
+  )",3.5
 14,시즌,2015-16 시즌 해리 케인의 골 수는?,정답=25,O,,db,2015-16 시즌 해리 케인의 득점은 25골입니다.,"SELECT COUNT(*) AS goal_count
 FROM match_events
 WHERE player = 'Harry Kane'
@@ -64,7 +72,7 @@ WHERE player = 'Harry Kane'
       SELECT match_id
       FROM matches
       WHERE season = '1516'
-  )",6.4
+  )",3.4
 15,시즌,2022-23 시즌 엘링 홀란드는 몇 골이야?,정답=36,O,,db,2022-23 시즌 엘링 홀란드의 득점은 36골입니다.,"SELECT COUNT(*) AS goal_count
 FROM match_events
 WHERE player LIKE '%Haaland%'
@@ -73,7 +81,7 @@ WHERE player LIKE '%Haaland%'
       SELECT match_id
       FROM matches
       WHERE season = '2223'
-  )",4.6
+  )",2.7
 16,시즌,2019-20 시즌 손흥민 골 수는?,정답=11,O,,db,2019-20 시즌 손흥민의 득점은 11골입니다.,"SELECT COUNT(*) AS goal_count
 FROM match_events
 WHERE player = 'Son Heung-Min'
@@ -82,8 +90,10 @@ WHERE player = 'Son Heung-Min'
       SELECT match_id
       FROM matches
       WHERE season = '1920'
-  )",6.8
+  )",3.0
 17,순위,EPL 통산 득점 1위 선수는 누구야?,정답=Harry Kane/210,O,,db,"EPL 통산 득점 1위 선수는 해리 케인으로, 총 210골을 기록했습니다.
+
+※ 골·어시스트 기록은 2026-10-31 경기까지 들어 있습니다. 그 뒤에 치러진 21경기는 스코어만 있어 이번 시즌 선수 기록은 실제보다 적을 수 있습니다.
 
 ※ 데이터베이스에 수록된 2014-15 시즌 이후 기록 기준입니다.","SELECT player, COUNT(*) AS goal_count
 FROM match_events
@@ -91,8 +101,8 @@ WHERE event_type = 'goal'
   AND player IS NOT NULL
 GROUP BY player
 ORDER BY goal_count DESC
-LIMIT 1",5.9
-18,순위,2022-23 시즌 득점왕은 누구야?,정답=Erling Haaland/36,O,,db,"2022-23 시즌 득점왕은 엘링 홀란으로, 총 36골을 기록했습니다.","SELECT player, COUNT(*) AS goal_count
+LIMIT 1",3.4
+18,순위,2022-23 시즌 득점왕은 누구야?,정답=Erling Haaland/36,O,,db,"2022-23 시즌 득점왕은 엘링 홀란으로, 그는 36골을 기록했습니다.","SELECT player, COUNT(*) AS goal_count
 FROM match_events
 WHERE event_type = 'goal'
   AND match_id IN (
@@ -103,8 +113,8 @@ WHERE event_type = 'goal'
   AND player IS NOT NULL
 GROUP BY player
 ORDER BY goal_count DESC
-LIMIT 1",6.4
-19,순위,2017-18 시즌 가장 많은 골을 넣은 선수는?,정답=Mohamed Salah/32,O,,db,"2017-18 시즌 가장 많은 골을 넣은 선수는 모하메드 살라로, 총 32골을 기록했습니다.","SELECT player, COUNT(*) AS goal_count
+LIMIT 1",3.9
+19,순위,2017-18 시즌 가장 많은 골을 넣은 선수는?,정답=Mohamed Salah/32,O,,db,"2017-18 시즌에서 가장 많은 골을 넣은 선수는 모하메드 살라로, 총 32골을 기록했습니다.","SELECT player, COUNT(*) AS goal_count
 FROM match_events
 WHERE event_type = 'goal'
   AND match_id IN (
@@ -115,34 +125,40 @@ WHERE event_type = 'goal'
   AND player IS NOT NULL
 GROUP BY player
 ORDER BY goal_count DESC
-LIMIT 1",5.5
-20,순위,통산 어시스트가 가장 많은 선수는?,정답=Kevin De Bruyne/118,O,,db,"통산 어시스트가 가장 많은 선수는 케빈 더 브라위너로, 총 118회의 어시스트를 기록했습니다.
+LIMIT 1",3.6
+20,순위,통산 어시스트가 가장 많은 선수는?,정답=Kevin De Bruyne/118,O,,db,"통산 어시스트가 가장 많은 선수는 케빈 더 브라위너로, 어시스트 수는 118입니다.
+
+※ 골·어시스트 기록은 2026-10-31 경기까지 들어 있습니다. 그 뒤에 치러진 21경기는 스코어만 있어 이번 시즌 선수 기록은 실제보다 적을 수 있습니다.
 
 ※ 데이터베이스에 수록된 2014-15 시즌 이후 기록 기준입니다.","SELECT assist_player, COUNT(*) AS assist_count
 FROM match_events
 WHERE event_type = 'goal' AND assist_player IS NOT NULL
 GROUP BY assist_player
 ORDER BY assist_count DESC
-LIMIT 1",4.9
+LIMIT 1",3.6
 21,경기,2014-15 시즌 EPL은 총 몇 경기야?,정답=380,O,,db,2014-15 시즌 전체 경기 수는 380경기입니다.,"SELECT COUNT(*) AS total_matches
 FROM matches
-WHERE season = '1415' AND home_score IS NOT NULL",3.4
+WHERE season = '1415' AND home_score IS NOT NULL",2.6
 22,경기,2022-23 시즌 맨체스터 시티 홈 경기에서 몇 번 이겼어?,정답=17,O,,db,2022-23 시즌 맨체스터 시티의 홈 승리 경기는 17경기입니다.,"SELECT COUNT(*) AS win_count
 FROM matches
 WHERE home_team = 'Manchester City'
+  AND home_score > away_score
   AND season = '2223'
-  AND home_score > away_score",4.7
-23,경기,맨유와 맨시티의 2018-19 시즌 맞대결 경기는 몇 번 있었어?,정답=2,O,,db,2018-19 시즌 맨체스터 유나이티드·맨체스터 시티의 경기 수는 2경기입니다.,"SELECT COUNT(*) AS match_count
+  AND home_score IS NOT NULL",3.1
+23,경기,맨유와 맨시티의 2018-19 시즌 맞대결 경기는 몇 번 있었어?,정답=2,O,,db,2018-19 시즌 맨체스터 유나이티드와 맨체스터 시티의 맞대결은 2경기입니다.,"SELECT COUNT(*) AS match_count
 FROM matches
-WHERE ((home_team = 'Manchester United' AND away_team = 'Manchester City')
-   OR (home_team = 'Manchester City' AND away_team = 'Manchester United'))
-  AND season = '1819'",4.1
+WHERE ((home_team LIKE '%Manchester United%' AND away_team LIKE '%Manchester City%')
+   OR (home_team LIKE '%Manchester City%' AND away_team LIKE '%Manchester United%'))
+  AND season = '1819'
+  AND home_score IS NOT NULL",3.2
 24,경기,2016-17 시즌 토트넘이 무승부한 경기는 몇 번이야?,정답=8,O,,db,2016-17 시즌 토트넘의 무승부 경기는 8경기입니다.,"SELECT COUNT(*) AS draw_count
 FROM matches
-WHERE season = '1617' AND home_score = away_score AND (home_team LIKE '%Tottenham%' OR away_team LIKE '%Tottenham%')",5.5
+WHERE season = '1617'
+  AND home_score IS NOT NULL
+  AND ((home_team = 'Tottenham' AND home_score = away_score) OR (away_team = 'Tottenham' AND away_score = home_score))",3.1
 25,오류처리,ㅁㄴㅇㄹㅁㄴㅇㄹ,기대=E01,O,E01,,[E01] 입력이 올바르지 않습니다. 비어 있지 않은 질문을 200자 이내로 입력해주세요.,,0.0
-26,오류처리,오늘 점심 뭐 먹지?,기대=E02,O,E02,,[E02] 지원 범위 밖의 질문입니다. EPL 경기·득점·어시스트 기록에 관한 질문을 해주세요.,,1.0
+26,오류처리,오늘 점심 뭐 먹지?,기대=E02,O,E02,,[E02] 지원 범위 밖의 질문입니다. EPL 경기·득점·어시스트 기록에 관한 질문을 해주세요.,,0.8
 27,오류처리,비트코인 가격 알려줘,기대=E02,O,E02,,[E02] 지원 범위 밖의 질문입니다. EPL 경기·득점·어시스트 기록에 관한 질문을 해주세요.,,0.8
-28,지식답변,덕베가 누구야?,필수단어=데브라위너,O,,gpt_fallback,"케빈 데브라위너, 흔히 덕베로 알려진 선수는 벨기에 출신의 프로 축구 선수로, 현재 맨체스터시티에서 미드필더로 활약하고 있습니다. 그는 뛰어난 패스 능력과 창의적인 플레이로 유명하며, 팀의 공격을 이끄는 중요한 역할을 맡고 있습니다.",,2.3
-29,지식답변,오프사이드 규칙을 간단히 설명해줘,필수단어=오프사이드,O,,gpt_fallback,"오프사이드 규칙은 공격하는 팀의 선수가 공을 받을 때, 상대 팀의 골라인과 가까운 위치에 있는 경우를 규제하는 규칙입니다. 구체적으로, 공격하는 선수가 공을 받을 순간, 그 선수보다 앞에 있는 상대 팀의 선수가 두 명 이하일 경우 오프사이드가 선언됩니다. 이 규칙은 공격팀이 불공정하게 유리한 위치에서 경기를 진행하는 것을 방지하기 위해 존재합니다.",,2.7
-30,지식답변,쏘니가 누구야?,필수단어=손흥민,O,,gpt_fallback,"손흥민은 대한민국의 프로 축구 선수로, 현재 토트넘 홋스퍼에서 공격수로 활약하고 있습니다. 그는 빠른 스피드와 뛰어난 드리블 능력, 그리고 정확한 슈팅으로 잘 알려져 있습니다. 손흥민은 토트넘에서 중요한 선수로 자리 잡았으며, 여러 차례 팀의 주장을 맡기도 했습니다.",,2.7
+28,지식답변,덕베가 누구야?,필수단어=데브라위너,O,,gpt_fallback,"케빈 데브라위너는 벨기에 출신의 축구 선수로, 현재 맨체스터시티에서 미드필더로 활약하고 있습니다. 그는 뛰어난 패스 능력과 창의적인 플레이로 잘 알려져 있으며, 팀의 핵심 선수 중 한 명입니다.",,2.0
+29,지식답변,오프사이드 규칙을 간단히 설명해줘,필수단어=오프사이드,O,,rag,"오프사이드 규칙은 공격 선수가 상대 진영에서 공과 뒤에서 두 번째 수비수보다 더 가까운 위치에 있을 때 적용됩니다. 팔과 손은 오프사이드 판단에 포함되지 않으며, 하프라인 위나 자기 진영에 있을 경우 오프사이드 위치가 아닙니다. 오프사이드 위치에 있는 것만으로는 반칙이 아니지만, 동료가 공을 패스하거나 건드릴 때 그 위치에서 플레이에 관여하거나 상대를 방해",,4.2
+30,지식답변,쏘니가 누구야?,필수단어=손흥민,O,,gpt_fallback,"손흥민은 대한민국의 프로 축구 선수로, 현재 토트넘 홋스퍼에서 뛰고 있습니다. 그는 주로 공격수로 활약하며, 빠른 스피드와 뛰어난 드리블 능력으로 유명합니다. 손흥민은 또한 대한민국 국가대표팀의 일원으로 활약하고 있으며, 여러 국제 대회에서 중요한 역할을 해왔습니다.",,2.3

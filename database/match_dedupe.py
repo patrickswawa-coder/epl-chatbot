@@ -21,6 +21,20 @@ TEAM_ALIASES = {
 }
 
 
+# API-Football 표기 -> 우리 DB(Understat) 저장명. 목록에 없는 팀은 두 표기가 같다.
+API_TEAM_TO_DB = {
+    "Newcastle": "Newcastle United",
+    "Wolves": "Wolverhampton Wanderers",
+    "Sheffield Utd": "Sheffield United",
+    "Nottingham": "Nottingham Forest",
+}
+
+
+def db_team(name):
+    """API-Football 팀 이름을 DB 저장명으로 바꾼다. (카드 기록의 'Wolves'가 DB 팀명과 달라 0장으로 조회되던 문제)"""
+    return API_TEAM_TO_DB.get(name, name)
+
+
 def norm_team(name):
     key = (name or "").strip().lower()
     return TEAM_ALIASES.get(key, key)

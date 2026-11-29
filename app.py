@@ -21,7 +21,6 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 import time
 import re
@@ -91,13 +90,13 @@ def render_result_table(df: pd.DataFrame) -> None:
         )
 
     header_html = "".join(
-        f"<th>{str(col)}</th>" for col in display_df.columns
+        f"<th>{escape(str(col))}</th>" for col in display_df.columns
     )
 
     rows_html = []
     for _, row in display_df.iterrows():
         cells = "".join(
-            f"<td>{str(value) if pd.notna(value) else '-'}</td>"
+            f"<td>{escape(str(value)) if pd.notna(value) else '-'}</td>"
             for value in row
         )
         rows_html.append(f"<tr>{cells}</tr>")
@@ -267,6 +266,9 @@ def render_commentary(result: dict, idx: int | None) -> None:
     if com is None:
         with st.container(key=f"aibtn_{idx}"):
             if st.button("AI 해설 보기", key=f"ai_comment_{idx}", help="DB 기록만 가지고 GPT가 짧은 해설을 씁니다"):
+                if not check_and_count(st.session_state.session_id):  # 해설도 GPT를 부르므로 호출 제한에 넣는다
+                    st.warning(error_message("E08"))
+                    return
                 with st.spinner("DB 기록으로 해설을 쓰는 중..."):
                     result["commentary"] = generate_commentary(card)
                 st.rerun()
@@ -521,12 +523,20 @@ def _home_blocks(db_path: str) -> tuple[str, str]:
 if not _has_chat:
     # 입력창이 있는 채팅 화면은 처음 열 때 맨 아래로 내려가 있으므로, 첫 화면에서는 맨 위부터 보이게 한다
     with st.container(key="scrolltop"):
-        components.html(
-            "<script>const d=window.parent.document;const go=()=>{const m=d.querySelector("
-            "'[data-testid=\"stAppScrollToBottomContainer\"]')||d.querySelector('[data-testid=\"stMain\"]');"
-            "if(m){m.scrollTop=0;}};[60,300,900,1800].forEach(t=>setTimeout(go,t));</script>",
-            height=0,
+        # 예측·득점 선두 상자가 늦게 그려지면 화면이 다시 맨 아래로 밀리므로, 6초 동안 또는 사용자가 움직일 때까지 맨 위를 지킨다
+        _scroll_js = (
+            "<script>const d=window.parent.document;const end=Date.now()+6000;let stop=false;"
+            "['wheel','touchstart','keydown','mousedown'].forEach(e=>d.addEventListener(e,()=>{stop=true},{once:true,passive:true}));"
+            "const id=setInterval(()=>{if(stop||Date.now()>end){clearInterval(id);return;}"
+            "const m=d.querySelector('[data-testid=\"stAppScrollToBottomContainer\"]')||d.querySelector('[data-testid=\"stMain\"]');"
+            "if(m&&m.scrollTop>0){m.scrollTop=0;}},80);</script>"
         )
+        if hasattr(st, "iframe"):  # 새 Streamlit (components.v1.html은 없어질 예정)
+            st.iframe(_scroll_js, height=1)
+        else:
+            import streamlit.components.v1 as components
+
+            components.html(_scroll_js, height=0)
     _stats_html, _leaders_html = _home_blocks(str(DB_PATH))
     st.markdown(_stats_html, unsafe_allow_html=True)
     st.markdown(

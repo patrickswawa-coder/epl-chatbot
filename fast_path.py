@@ -20,6 +20,7 @@ import re
 import sqlite3
 
 from database.aliases import ALIAS, PLAYERS, TEAMS, _FIND, season_codes
+from database.coverage import goal_coverage, goal_note
 from database.db_utils import DB_PATH, MATCH_SEASON_FROM
 
 NOTE_RANGE = "\n\n※ 데이터베이스에 수록된 2014-15 시즌 이후 기록 기준입니다."
@@ -28,7 +29,12 @@ NOTE_RANGE = "\n\n※ 데이터베이스에 수록된 2014-15 시즌 이후 기�
 _EXCLUDE = re.compile(
     r"시간|분에|전반|후반|처음|마지막|최초|가장|최다|최고|최저|순위|랭킹|언제|경기|홈|원정|상대|"
     r"페널티|패널티|헤더|발로|연속|해트트릭|평균|비율|이상|이하|넘|동안|사이|때|팀|우승|"
-    r"골키퍼|골대|리그컵|FA컵|챔피언스|어디|몇 번째|\bvs\b"
+    r"골키퍼|골대|리그컵|FA컵|챔피언스|어디|몇 번째|\bvs\b|"
+    # DB에 없거나 '골 수·어시스트 수'가 아닌 것을 묻는 말 (예전에는 '자책골 몇 개'에 통산 골 수를 답했다)
+    r"자책|왼발|오른발|헤딩|프리킥|필드골|결승골|선제골|동점골|챔스|유로파|컨퍼런스|컵|국가대표|대표팀|A매치|"
+    r"옐로|레드|카드|경고|퇴장|xg|기대\s?득점|슈팅|출전|선발|교체|보다|"
+    r"연봉|주급|몸값|이적|소속|국적|나이|몇\s?살|생일|출생|신장|몸무게|등번호|부상|감독|수상",
+    re.I,
 )
 _PERIOD = re.compile(r"이번|올해|올 시즌|작년|지난|최근|현재|지금|어제|오늘|20\d{2}|\d{2}\s*[-/]\s*\d{2}")
 _GOAL = re.compile(r"골|득점")
@@ -99,6 +105,12 @@ def _player_stats(conn, db: str) -> dict | None:
         "WHERE e.player = ? AND e.event_type = 'goal' GROUP BY m.season ORDER BY m.season",
         (db,),
     ).fetchall()
+    # 이번 시즌에 뛰고 있는 선수인지 (골 기록이 늦어졌을 때 안내를 붙일지 정한다)
+    active = conn.execute(
+        "SELECT 1 FROM match_events e JOIN matches m ON m.match_id = e.match_id "
+        "WHERE m.season = ? AND (e.player = ? OR e.assist_player = ?) LIMIT 1",
+        (goal_coverage()["season"], db, db),
+    ).fetchone() is not None
     best = max((g for _, g in by_season), default=0)
     best_seasons = [s for s, g in by_season if g == best] if best else []
     return {
@@ -108,7 +120,14 @@ def _player_stats(conn, db: str) -> dict | None:
         "seasons_scored": len(by_season),
         "best_goals": best,
         "best_seasons": best_seasons,
+        "active": active,
     }
+
+
+def _range_note(*stats: dict) -> str:
+    """기록 기간 안내. 이번 시즌 선수인데 골 기록이 늦어졌으면 그 사실도 함께 알린다."""
+    lag = goal_note() if any(st["active"] for st in stats) else ""
+    return NOTE_RANGE + (f"\n\n{lag}" if lag else "")
 
 
 def _sql_goals(db: str) -> str:
@@ -144,7 +163,7 @@ def _base_result(kind: str, sql: str) -> dict:
 
 # ---------------------------------------------------------------- 유형별 처리
 def _single_player(question: str, ko: str, db: str) -> dict | None:
-    q = question
+    q = _FIND.sub(" ", question)  # 이름 속 글자를 낱말로 읽지 않게 뺀다 (예: '은골로 캉테'의 '골')
     if _EXCLUDE.search(q):
         return None
     goal, assist = bool(_GOAL.search(q)), bool(_ASSIST.search(q))
@@ -164,7 +183,7 @@ def _single_player(question: str, ko: str, db: str) -> dict | None:
         res = _base_result("seasons", _sql_seasons(db))
         res["columns"] = ["시즌", "골 수"]
         res["rows"] = [(_season_label(s), g) for s, g in st["by_season"]]
-        res["answer"] = f"{ko} 선수의 시즌별 골 수입니다. 통산 {st['goals']}골입니다." + NOTE_RANGE
+        res["answer"] = f"{ko} 선수의 시즌별 골 수입니다. 통산 {st['goals']}골입니다." + _range_note(st)
         res["card"] = _profile_card(ko, db, st, kind="seasons")
         res["insight"] = _best_note(st)
         res["followups"] = [f"{ko} 알려줘", f"{ko} 어시스트는 몇 개야?"]
@@ -177,14 +196,14 @@ def _single_player(question: str, ko: str, db: str) -> dict | None:
     if goal and _COUNT.search(q):
         res = _base_result("goals", _sql_goals(db))
         res["columns"], res["rows"] = ["goal_count"], [(st["goals"],)]
-        res["answer"] = f"{ko} 선수의 프리미어리그 통산 득점은 {st['goals']}골입니다." + NOTE_RANGE
+        res["answer"] = f"{ko} 선수의 프리미어리그 통산 득점은 {st['goals']}골입니다." + _range_note(st)
         res["followups"] = followups[:1] + [f"{ko} 알려줘"]
         return res
 
     if assist and _COUNT.search(q):
         res = _base_result("assists", _sql_assists(db))
         res["columns"], res["rows"] = ["assist_count"], [(st["assists"],)]
-        res["answer"] = f"{ko} 선수의 프리미어리그 통산 어시스트는 {st['assists']}개입니다." + NOTE_RANGE
+        res["answer"] = f"{ko} 선수의 프리미어리그 통산 어시스트는 {st['assists']}개입니다." + _range_note(st)
         res["followups"] = [f"{ko} 알려줘", followups[0]]
         return res
 
@@ -222,7 +241,7 @@ def _profile(ko: str, db: str, st: dict) -> dict:
     res["rows"] = [(st["goals"], st["assists"], st["seasons_scored"])]
     res["answer"] = (
         f"{ko} 선수는 프리미어리그 통산 {st['goals']}골, {st['assists']}어시스트를 기록했고 "
-        f"{st['seasons_scored']}개 시즌에서 골을 넣었습니다." + NOTE_RANGE
+        f"{st['seasons_scored']}개 시즌에서 골을 넣었습니다." + _range_note(st)
     )
     res["card"] = _profile_card(ko, db, st)
     res["insight"] = _best_note(st)
@@ -231,7 +250,7 @@ def _profile(ko: str, db: str, st: dict) -> dict:
 
 
 def _compare(question: str, players: list[tuple[str, str, str]]) -> dict | None:
-    if _EXCLUDE.search(question):
+    if _EXCLUDE.search(_FIND.sub(" ", question)):
         return None
     conn = _conn()
     try:
@@ -254,7 +273,7 @@ def _compare(question: str, players: list[tuple[str, str, str]]) -> dict | None:
     ]
     res["answer"] = (
         f"{ka} 선수는 {sa['goals']}골 {sa['assists']}어시스트, "
-        f"{kb} 선수는 {sb['goals']}골 {sb['assists']}어시스트를 기록했습니다." + NOTE_RANGE
+        f"{kb} 선수는 {sb['goals']}골 {sb['assists']}어시스트를 기록했습니다." + _range_note(sa, sb)
     )
     parts = []
     for label, key, unit in (("골", "goals", "골"), ("어시스트", "assists", "어시스트")):
@@ -357,9 +376,13 @@ def _h2h(question: str, teams: list[tuple[str, str, str]]) -> dict | None:
 
 
 # ---------------------------------------------------------------- 경기 일정·승부 예측
-_PREDICT = re.compile(r"예측|이길까|이길\s?것|이길지|이겨|누가\s?이|승부|우세|전망|승률|질까|지겠")
+_PREDICT = re.compile(r"예측|이길까|이길\s?것|이길지|이길\s?확률|이겨|누가\s?이|승부|우세|전망|승률|질까|지겠")
+# 앞으로의 경기를 묻는 것이 분명한 말. 이것 없이 '최근·시즌·승률'이 나오면 과거 기록 질문으로 본다
+_FUTURE = re.compile(r"예측|이길까|이길\s?것|이길지|이길\s?확률|질까|지겠|다음\s?경기|앞으로")
+# 이미 끝난 경기를 묻는 말 (예전에는 '최근 경기 누가 이겼어?'에 다음 경기 예측을 답했다)
+_PAST_MATCH = re.compile(r"이겼|졌어|졌나|졌지|비겼|이긴|진\s?적|이겨\s?(?:본|봤)|지난|어제|마지막|역대|통산|전적|우승|강등|득점왕|승부차기")
 _SCHED = re.compile(r"일정|다음\s?경기|예정|남은\s?경기|앞으로|다가오|이번\s?주(말)?\s?경기|경기\s?(언제|일정)|언제\s?경기|스케줄|fixture", re.I)
-_PAST = re.compile(r"결과|지난|어제|했던|했어|넣었|기록|득점|골|어시")
+_PAST = re.compile(r"결과|지난|어제|했던|했어|넣었|기록|득점|골|어시|마지막|최근|언제였|이었|몇\s?(?:개|경기|번)")
 
 
 def _fx_entry(model, kickoff, home, away):
@@ -371,18 +394,23 @@ def _fx_entry(model, kickoff, home, away):
     return pr
 
 
-def _fixtures_result(question, team=None, limit=10):
+def _fixtures_result(question, team=None, limit=10, rival=None):
     import predict as P
 
     model = P.current_model()
-    fx = P.fixtures(team=team, limit=limit)
+    fx = P.fixtures(team=team, limit=60 if rival else limit)
+    if rival:  # 두 팀의 맞대결 일정만
+        fx = [f for f in fx if rival in (f[1], f[2])][:limit]
     if not fx:
         return None
     entries = [_fx_entry(model, k, h, a) for k, h, a in fx]
     who = _TEAM_KO.get(team, team) if team else None
+    if rival:
+        who = f"{who}·{_TEAM_KO.get(rival, rival)} 맞대결"
     title = f"{who} 다음 경기" if who else "다가오는 경기"
     sql = ("SELECT date, home_team, away_team FROM matches WHERE home_score IS NULL AND date >= (지금) "
            + (f"AND (home_team = {_quote(team)} OR away_team = {_quote(team)}) " if team else "")
+           + (f"AND (home_team = {_quote(rival)} OR away_team = {_quote(rival)}) " if rival else "")
            + f"ORDER BY date LIMIT {limit}\n-- 예측: predict.py (푸아송 모델, 최근 3년 경기)")
     res = _base_result("fixtures", sql)
     res["columns"] = ["한국 시각", "홈", "원정", "홈 승", "무", "원정 승", "예측"]
@@ -396,7 +424,7 @@ def _fixtures_result(question, team=None, limit=10):
         "\n\n※ 예측은 과거 경기 결과로 계산한 확률이며 실제 결과와 다를 수 있습니다."
     )
     res["card"] = {"type": "fixtures", "title": title, "fixtures": entries}
-    res["followups"] = ([f"{who} 다음 경기 예측해줘"] if who else
+    res["followups"] = ([f"{who} 다음 경기 예측해줘"] if who and not rival else
                         [f"{first['home_ko']} {first['away_ko']} 누가 이길까?"])
     return res
 
@@ -437,6 +465,10 @@ def _schedule_or_predict(q, teams, players):
         return None
     if not pred and _PAST.search(q):  # '다음 경기 결과'가 아니라 '지난 경기 결과' 같은 과거 질문
         return None
+    if pred and _PAST_MATCH.search(q):
+        return None
+    if pred and re.search(r"최근|시즌|승률", q) and not _FUTURE.search(q):
+        return None
     try:
         if len(teams) == 2 and pred:
             return _prediction_result(q, teams[0][2], teams[1][2])
@@ -449,6 +481,8 @@ def _schedule_or_predict(q, teams, players):
                 k, h, a = nxt[0]
                 return _prediction_result(q, h, a)
             return None
+        if len(teams) == 2 and sched:
+            return _fixtures_result(q, team=teams[0][2], limit=5, rival=teams[1][2])
         if len(teams) == 1 and sched:
             return _fixtures_result(q, team=teams[0][2], limit=5)
         if not teams and (sched or re.search(r"다음|이번\s?주|주말", q)):

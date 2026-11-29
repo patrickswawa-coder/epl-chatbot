@@ -182,7 +182,9 @@ check(A, "무엇을 센 값인지 모르면 열 이름 대신 GPT 요약으로 �
 # 6. 빠른 경로 (기존 테스트 재실행)
 # ============================================================
 A = "6. 빠른 경로"
-proc = subprocess.run([sys.executable, "tests/fast_path_test.py"], capture_output=True, text=True, cwd=ROOT)
+# 윈도우 기본 인코딩(cp949)으로 읽으면 한글 출력에서 오류가 나므로 UTF-8로 맞춘다
+proc = subprocess.run([sys.executable, "tests/fast_path_test.py"], capture_output=True, text=True, cwd=ROOT,
+                      encoding="utf-8", env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
 tail = [line for line in proc.stdout.strip().splitlines() if line.strip()][-2:]
 check(A, "fast_path_test.py 전체", proc.returncode == 0 and "모두 통과" in proc.stdout, " / ".join(tail))
 
@@ -674,10 +676,10 @@ t_lean = PR.verdict(0.50, 0.25, "A", "B")
 t_close = PR.verdict(0.38, 0.33, "A", "B")
 check(A, "판정 기준: 60% 이상 '승리 예상', 45% 이상 '우세', 그 외 '박빙'",
       (t_strong[0], t_lean[0], t_close[0]) == ("strong", "lean", "close") and t_strong[1] == "A 승리 예상", f"{t_strong[1]} / {t_lean[1]} / {t_close[1]}")
-check(A, "영국 시각을 한국 시각으로(겨울 +9시간, 여름 +8시간)",
-      PR.kst_label("2026-11-29 16:30:00") == "11/30(월) 01:30" and PR.kst_label("2026-08-22 15:00:00") == "8/22(토) 23:00",
+check(A, "DB 시각(UTC)을 한국 시각으로(여름·겨울 모두 +9시간)",
+      PR.kst_label("2026-11-29 16:30:00") == "11/30(월) 01:30" and PR.kst_label("2026-08-22 14:00:00") == "8/22(토) 23:00",
       PR.kst_label("2026-11-29 16:30:00"))
-fx = PR.fixtures(limit=5, now_uk="2026-11-29 00:00:00")
+fx = PR.fixtures(limit=5, now_utc="2026-11-29 00:00:00")
 check(A, "아직 치르지 않은 앞으로의 경기만 가까운 순으로", len(fx) == 5 and fx[0][0] >= "2026-11-29" and fx == sorted(fx), fx[0][0][:16])
 r = _fp2("다음 경기 일정 알려줘")
 check(A, "'다음 경기 일정' → 일정 카드(GPT 호출 없음)", r and r["fast_path"] == "fixtures" and r["card"]["fixtures"], (r or {}).get("answer", "")[:30])
@@ -693,6 +695,99 @@ ac._cache.clear()
 r = _fp2("아스날 맨시티 누가 이길까?")
 facts_p = ac.build_facts(r["card"])
 check(A, "예측 카드도 AI 해설 기록을 만듦(확률·예상 득점·최근 경기)", facts_p and "확률:" in facts_p["text"] and "예상 득점" in facts_p["text"])
+
+# ============================================================
+# 19. 전체 점검에서 찾은 오답 (2026-11-29)
+# ============================================================
+A = "19. 점검에서 찾은 오답"
+from database.aliases import mentioned_kinds as _mk  # noqa: E402
+from database import coverage as cov  # noqa: E402
+import fast_path as _fp  # noqa: E402
+import live_scores as _ls  # noqa: E402
+
+same_surname = {
+    "엔소 페르난데스 골 몇 개야?": "Enzo Fernández", "이고르 티아고 골 몇 개야?": "Thiago", "티아고 알칸타라 골 수": "Thiago Alcántara",
+    "후벵 디아스 골 몇 개야?": "Rúben Dias", "제이콥 램지 골 몇 개야?": "Jacob Ramsey", "다빈손 산체스 골 수": "Davinson Sánchez",
+    "조타 실바 골 몇 개야?": "Jota Silva", "베르트랑 트라오레 골 수": "Bertrand Traoré", "브루노 골 몇 개야?": "Bruno Fernandes",
+    "로드리고 벤탄쿠르 골": "Rodrigo Bentancur", "로드리 골 몇 개야?": "Rodri",
+}
+bad = {q: _mk(q)["player"] for q, db in same_surname.items() if _mk(q)["player"] != {db}}
+check(A, "성이 같은 선수를 서로 바꿔 답하지 않음", not bad, str(bad))
+check(A, "'케인보다'처럼 조사가 붙어도 두 선수로 인식", _mk("손흥민이 케인보다 골 많아?")["player"] == {"Son Heung-Min", "Harry Kane"})
+off = ["손흥민 자책골 몇 개야?", "손흥민 왼발 골 몇 개야?", "손흥민 챔스 골 몇 개야?", "손흥민 연봉 알려줘", "손흥민 나이 알려줘", "손흥민 옐로카드 기록 알려줘"]
+bad = [q for q in off if _fp.try_fast_path(q)]
+check(A, "골·어시스트 수가 아닌 질문에 통산 골 수를 답하지 않음", not bad, str(bad))
+past = ["아스날 맨시티 최근 경기 누가 이겼어?", "지난 경기 아스날 맨시티 누가 이겼어?", "이번 시즌 맨시티 승률", "아스날 마지막 경기 언제야?",
+        "아스날 최근 경기 언제였어?", "토트넘 남은 경기 몇 개야?", "맨시티가 이번 시즌 우승할 전망은?"]
+bad = [q for q in past if _fp.try_fast_path(q)]
+check(A, "지난 경기·승률·남은 경기 수 질문에 승부 예측을 답하지 않음", not bad, str(bad))
+r = _fp.try_fast_path("아스날 맨시티 다음 경기 언제야?")
+check(A, "두 팀의 다음 경기 질문은 맞대결 일정만", bool(r) and all({f["home"], f["away"]} == {"Arsenal", "Manchester City"} for f in r["card"]["fixtures"]))
+
+for col, val in (("top_scorer", "Harry Kane"), ("last_match_date", "2026-10-31"), ("first_goal_minute", 12), ("win_rate", 57.89), ("goal_difference", 12)):
+    check(A, f"한 줄 답변으로 잘못 읽지 않음: {col}", t._format_simple_result("첼시 골 경기", [col], [(val,)]) is None)
+check(A, "goals_scored를 레드카드로 읽지 않음", t._format_simple_result("첼시 골", ["goals_scored"], [(76,)]) == "첼시의 득점은 76골입니다.")
+check(A, "goals_conceded는 실점", t._format_simple_result("첼시 실점", ["goals_conceded"], [(33,)]) == "첼시의 실점은 33골입니다.")
+check(A, "선수+상대 팀 질문은 '손흥민·아스널의 득점'이라고 하지 않음", t._format_simple_result("손흥민이 아스날 상대로 넣은 골", ["goal_count"], [(5,)]) is None)
+check(A, "정수가 1만 달라도 거부(213골↔214골)", not t.verify_answer("q", ["player", "n"], [("Harry Kane", 213)], "214골입니다."))
+check(A, "연도가 다르면 거부(2026↔2031)", not t.verify_answer("q", ["date"], [("2026-11-01",)], "2031년입니다."))
+check(A, "소수 반올림은 허용", t.verify_answer("q", ["avg"], [(2.8234,)], "평균 2.8골, 2.82골입니다."))
+
+ok, msg = expect_raises(lambda: t.run_sql("SELECT name FROM matches, sqlite_master LIMIT 1"))
+check(A, "쉼표로 이어 붙인 다른 테이블 조회 차단", ok, msg)
+check(A, "허용 테이블 하위 쿼리·집계는 그대로 동작", t.run_sql(
+    "SELECT team, SUM(goals) AS goal_count FROM (SELECT home_team AS team, home_score AS goals FROM matches WHERE season='1516' "
+    "UNION ALL SELECT away_team, away_score FROM matches WHERE season='1516') GROUP BY team ORDER BY goal_count DESC LIMIT 1")[1] == [("Manchester City", 71)])
+EV_TEAM = ("SELECT team, COUNT(*) AS goal_count FROM match_events WHERE event_type='goal' AND match_id IN "
+           "(SELECT match_id FROM matches WHERE season='1617') GROUP BY team ORDER BY goal_count DESC LIMIT 1")
+check(A, "팀 득점 순위를 자책골이 빠진 골 기록으로 세면 거부", "자책골" in (t.check_sql_semantics("2016-17 시즌 가장 많은 골을 넣은 팀은?", EV_TEAM) or ""))
+check(A, "'이번 시즌'인데 지난 시즌 코드를 쓰면 거부", "최신 시즌" in (t.check_sql_semantics(
+    "이번 시즌 리버풀 승리 수", "SELECT COUNT(*) FROM matches WHERE season='2526' AND home_team='Liverpool' AND home_score>away_score") or ""))
+
+CARD = "SELECT COUNT(*) AS yellow_card_count FROM match_events WHERE event_type='yellow_card' AND team='{t}' AND match_id IN (SELECT match_id FROM matches WHERE season='{s}')"
+r, _ = run_pipeline("2022-23 시즌 첼시 옐로카드 몇 장?", CARD.format(t="Chelsea", s="2223"))
+check(A, "카드 기록이 없는 시즌은 '0장' 대신 기록 범위 안내", r["error_code"] == "E04" and "카드 기록은" in r["answer"], r["answer"][:60])
+r, _ = run_pipeline("2024-25 시즌 울버햄튼 옐로카드 몇 장?", CARD.format(t="Wolverhampton Wanderers", s="2425"))
+check(A, "울버햄프턴 카드가 DB 팀 이름으로 조회되고 일부 경기 안내가 붙음", r["rows"][0][0] > 0 and "카드 기록은" in r["answer"], r["answer"][:60])
+import sqlite3 as _sq  # noqa: E402
+_c = _sq.connect("file:football_history.db?mode=ro", uri=True)
+check(A, "이벤트의 팀 이름은 모두 그 경기의 홈·원정 팀", _c.execute(
+    "SELECT COUNT(*) FROM match_events e JOIN matches m ON m.match_id=e.match_id WHERE e.team NOT IN (m.home_team, m.away_team)").fetchone()[0] == 0)
+check(A, "선수 이름에 HTML 기호(&#039;)가 없음", _c.execute(
+    "SELECT COUNT(*) FROM match_events WHERE player LIKE '%&#%' OR assist_player LIKE '%&#%'").fetchone()[0] == 0)
+_c.close()
+check(A, "골 기록이 늦으면 안내 문장을 만듦(빠진 경기가 없으면 빈 문장)", bool(cov.goal_note()) == bool(cov.goal_coverage()["missing"]), cov.goal_note()[:50])
+
+_old = dict(_ls._state)
+try:
+    _key, _ls._api_key = _ls._api_key, lambda: "test"
+    _ls._state.update(matches=[], fetched=0.0, updated=0.0, calls=0, error=None, day=_ls.date.today())
+    LIVE = {"response": [{"league": {"id": 39}, "fixture": {"status": {"short": "2H", "elapsed": 67}},
+                          "teams": {"home": {"name": "Wolves"}, "away": {"name": "Chelsea"}}, "goals": {"home": 1, "away": 0}}]}
+    n1 = len(_ls.get_live_matches(now=1000, fetch=lambda: LIVE))
+    _ls._state["calls"] = _ls.DAILY_BUDGET
+    n2 = len(_ls.get_live_matches(now=1000 + 200))
+    n3 = len(_ls.get_live_matches(now=1000 + 3 * 3600))
+    check(A, "하루 한도를 다 쓰면 끝난 경기를 LIVE로 계속 보여주지 않음", (n1, n2, n3) == (1, 1, 0), f"{n1}/{n2}/{n3}")
+finally:
+    _ls._api_key = _key
+    _ls._state.update(_old)
+
+check(A, "LIKE가 악센트를 무시(%Kante%)", t.run_sql("SELECT COUNT(*) FROM match_events WHERE player LIKE '%Kante%' AND event_type='goal'")[1][0][0] == 12)
+check(A, "기본 LIKE 동작 유지(대소문자 무시, % 위치)", t.run_sql("SELECT COUNT(DISTINCT player) FROM match_events WHERE player LIKE 'harry kane'")[1][0][0] == 1
+      and t.run_sql("SELECT COUNT(*) FROM match_events WHERE player LIKE 'Kane%'")[1][0][0] == 0)
+for q in ("손흥민 왼발 골 몇 개야?", "손흥민 자책골 몇 개야?", "페널티킥 골이 가장 많은 선수는?"):
+    check(A, f"기록에 없는 골 종류는 안내: {q}", bool(t.unrecorded_goal_note(q)))
+for q in ("페널티킥 골은 어떻게 인정돼?", "자책골이 뭐야?", "손흥민 골 몇 개야?"):
+    check(A, f"안내로 가로채지 않음: {q}", t.unrecorded_goal_note(q) is None)
+WR = "SELECT SUM(CASE WHEN home_team='Chelsea' AND home_score>away_score THEN 1 ELSE 0 END)*1.0/COUNT(*) AS win_rate FROM matches WHERE season='1516' AND home_score IS NOT NULL"
+check(A, "승률 분모에 다른 팀 경기가 들어가면 거부", "분모" in (t.check_sql_semantics("2015-16 시즌 첼시 승률은?", WR) or ""))
+check(A, "그 팀 경기만 고르면 통과", t.check_sql_semantics("2015-16 시즌 첼시 승률은?", WR + " AND (home_team='Chelsea' OR away_team='Chelsea')") is None)
+check(A, "팀 카드에 상대 팀 카드가 섞이면 거부", "상대 팀 카드" in (t.check_sql_semantics("2024-25 시즌 첼시 옐로카드", CARD.format(t="X", s="2425").replace(" AND team='X'", "")) or ""))
+check(A, "첫 골을 minute 순으로 찾으면 거부", "날짜" in (t.check_sql_semantics("손흥민 첫 골은 몇 분?", "SELECT minute FROM match_events WHERE player='Son Heung-Min' AND event_type='goal' ORDER BY minute LIMIT 1") or ""))
+check(A, "소수 비율을 %로 말하는 것은 허용", t.verify_answer("q", ["win_rate"], [(0.6364,)], "승률은 63.6%입니다."))
+r, _ = run_pipeline("홍길동 골 몇 개야?", "SELECT COUNT(*) AS goal_count FROM match_events WHERE player LIKE '%Hong Gil%' AND event_type='goal'")
+check(A, "모르는 선수가 0으로 나오면 이름 확인 안내", "이름을 찾지 못해" in (r["answer"] or ""), (r["answer"] or "")[:50])
 
 # ============================================================
 # 결과 출력·저장

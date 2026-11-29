@@ -19,6 +19,7 @@ sys.path.append(str(Path(__file__).parent.parent))
 import requests
 from dotenv import load_dotenv
 from database.db_utils import get_connection, init_db
+from database.match_dedupe import db_team
 
 load_dotenv()
 
@@ -83,8 +84,8 @@ def save_match(fixture: dict):
             match_id,
             SEASON_CODE,
             fixture["fixture"]["date"][:10],
-            fixture["teams"]["home"]["name"],
-            fixture["teams"]["away"]["name"],
+            db_team(fixture["teams"]["home"]["name"]),
+            db_team(fixture["teams"]["away"]["name"]),
             fixture["goals"]["home"],
             fixture["goals"]["away"],
         ),
@@ -110,7 +111,7 @@ def save_events(match_id: str, events: list):
             (
                 match_id,
                 e["time"]["elapsed"],
-                e["team"]["name"],
+                db_team(e["team"]["name"]),
                 event_type,
                 e["player"]["name"],
                 e.get("assist", {}).get("name"),

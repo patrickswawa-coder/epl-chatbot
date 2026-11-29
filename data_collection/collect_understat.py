@@ -5,6 +5,7 @@ football_history.db 에 저장합니다.
 실행 전: pip install soccerdata (requirements.txt에 포함됨)
 사용법: python data_collection/collect_understat.py
 """
+import html
 import sys
 from pathlib import Path
 
@@ -29,6 +30,8 @@ def _clean(value):
     except (TypeError, ValueError):
         # 배열 등 스칼라가 아닌 값은 그대로 반환 (여기선 발생하지 않음)
         pass
+    if isinstance(value, str):
+        value = html.unescape(value)  # Understat 이름 속 "N&#039;Golo" -> "N'Golo"
     return value
 
 

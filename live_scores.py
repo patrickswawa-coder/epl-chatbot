@@ -23,20 +23,15 @@ EPL_LEAGUE_ID = 39
 INTERVAL_LIVE = 3 * 60       # EPL 경기가 진행 중일 때 다시 묻는 간격(초)
 INTERVAL_IDLE = 30 * 60      # 진행 중 경기가 없을 때
 DAILY_BUDGET = 90            # 무료 한도 100회 중 사용할 최대치
+STALE_AFTER = 10 * 60        # 마지막으로 성공한 조회가 이보다 오래되면 LIVE 카드를 감춘다
 
-# API-Football 표기 -> 우리 DB 표기 (나머지는 같다)
-API_TEAM_FIX = {
-    "Newcastle": "Newcastle United",
-    "Wolves": "Wolverhampton Wanderers",
-    "Sheffield Utd": "Sheffield United",
-    "Nottingham": "Nottingham Forest",
-}
+from database.match_dedupe import API_TEAM_TO_DB as API_TEAM_FIX  # noqa: E402  API-Football 표기 -> 우리 DB 표기
 
 # 시간 칸은 숫자 글꼴로 짧게 보여준다 (하프타임 HT, 연장 휴식 BT, 승부차기 PEN)
 STATUS_SHORT = {"HT": "HT", "BT": "BT", "P": "PEN", "LIVE": "LIVE"}
 
 _lock = threading.Lock()
-_state = {"matches": [], "fetched": 0.0, "day": date.today(), "calls": 0, "error": None}
+_state = {"matches": [], "fetched": 0.0, "updated": 0.0, "day": date.today(), "calls": 0, "error": None}
 
 
 def _api_key() -> str | None:
@@ -103,6 +98,13 @@ def parse_live(payload: dict) -> list[dict]:
     return out
 
 
+def _fresh(now: float) -> list[dict]:
+    """마지막 성공 결과. 하루 한도를 다 썼거나 조회가 계속 실패하면 끝난 경기가 LIVE로 남으므로 오래된 결과는 버린다."""
+    if _state["matches"] and now - _state["updated"] > STALE_AFTER:
+        _state["matches"] = []
+    return list(_state["matches"])
+
+
 def get_live_matches(now: float | None = None, fetch=None) -> list[dict]:
     """진행 중인 EPL 경기 목록. 정해진 간격이 지나지 않았으면 지난 결과를 그대로 돌려준다."""
     key = _api_key()
@@ -114,9 +116,9 @@ def get_live_matches(now: float | None = None, fetch=None) -> list[dict]:
             _state.update(day=date.today(), calls=0)
         interval = INTERVAL_LIVE if _state["matches"] else INTERVAL_IDLE
         if _state["fetched"] and now - _state["fetched"] < interval:
-            return list(_state["matches"])
+            return _fresh(now)
         if _state["calls"] >= DAILY_BUDGET:
-            return list(_state["matches"])
+            return _fresh(now)
         _state["calls"] += 1
         _state["fetched"] = now
         try:
@@ -129,10 +131,11 @@ def get_live_matches(now: float | None = None, fetch=None) -> list[dict]:
             if payload.get("errors"):
                 raise RuntimeError(str(payload["errors"]))
             _state["matches"] = parse_live(payload)
+            _state["updated"] = now
             _state["error"] = None
         except Exception as exc:  # 실패해도 앱은 계속 동작
             _state["error"] = str(exc)[:200]
-        return list(_state["matches"])
+        return _fresh(now)
 
 
 def live_html(matches: list[dict], ko_name=lambda x: x) -> str:

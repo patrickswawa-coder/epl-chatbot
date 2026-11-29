@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 from scipy.optimize import minimize
@@ -182,25 +182,16 @@ def current_model(db_path=DB_PATH, today: str | None = None) -> Model:
     return _model_cache["model"]
 
 
-def _zones():
-    try:
-        from zoneinfo import ZoneInfo
-
-        return ZoneInfo("Europe/London"), ZoneInfo("Asia/Seoul")
-    except Exception:
-        return None, None
-
-
 WEEKDAYS = "월화수목금토일"
 
 
 def to_kst(kickoff: str) -> datetime:
-    """DB 경기 시각(영국 현지 시각) -> 한국 시각."""
-    dt = datetime.strptime(kickoff[:16], "%Y-%m-%d %H:%M")
-    uk, kr = _zones()
-    if uk is not None:
-        return dt.replace(tzinfo=uk).astimezone(kr).replace(tzinfo=None)
-    return dt + timedelta(hours=8 if 4 <= dt.month <= 10 else 9)  # 시간대 정보가 없을 때 근사
+    """DB 경기 시각(UTC) -> 한국 시각.
+
+    Understat 일정은 영국 현지 시각이 아니라 UTC다. 토요일 15:00(영국) 경기가 서머타임 기간(4~10월)에는
+    14:00, 겨울에는 15:00으로 들어 있는 것으로 확인했다. 그래서 계절과 상관없이 9시간을 더한다.
+    """
+    return datetime.strptime(kickoff[:16], "%Y-%m-%d %H:%M") + timedelta(hours=9)
 
 
 def kst_label(kickoff: str) -> str:
@@ -208,17 +199,15 @@ def kst_label(kickoff: str) -> str:
     return f"{k.month}/{k.day}({WEEKDAYS[k.weekday()]}) {k:%H:%M}"
 
 
-def _now_uk() -> str:
-    uk, _ = _zones()
-    now = datetime.now(uk) if uk is not None else datetime.utcnow()
-    return now.strftime("%Y-%m-%d %H:%M:%S")
+def _now_utc() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def fixtures(team: str | None = None, limit: int = 10, db_path=DB_PATH, now_uk: str | None = None) -> list[tuple]:
-    """아직 치르지 않은 앞으로의 경기 [(시각, 홈, 원정)] (가까운 순)."""
-    now_uk = now_uk or _now_uk()
+def fixtures(team: str | None = None, limit: int = 10, db_path=DB_PATH, now_utc: str | None = None) -> list[tuple]:
+    """아직 치르지 않은 앞으로의 경기 [(시각 UTC, 홈, 원정)] (가까운 순)."""
+    now_utc = now_utc or _now_utc()
     sql = ("SELECT date, home_team, away_team FROM matches WHERE home_score IS NULL AND date >= ? ")
-    args = [now_uk]
+    args = [now_utc]
     if team:
         sql += "AND (home_team = ? OR away_team = ?) "
         args += [team, team]
