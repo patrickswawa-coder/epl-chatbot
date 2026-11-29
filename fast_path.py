@@ -52,6 +52,15 @@ def _josa(word: str, with_final: str, without_final: str) -> str:
     return word + without_final
 
 
+def _euro(word: str) -> str:
+    """'(으)로' 조사: 받침이 없거나 ㄹ 받침이면 '로'."""
+    ch = word[-1] if word else ""
+    if "가" <= ch <= "힣":
+        jong = (ord(ch) - 0xAC00) % 28
+        return word + ("로" if jong in (0, 8) else "으로")
+    return word + "로"
+
+
 def _season_label(code: str) -> str:
     return f"20{code[:2]}-{code[2:]}"
 
@@ -347,12 +356,119 @@ def _h2h(question: str, teams: list[tuple[str, str, str]]) -> dict | None:
     return res
 
 
+# ---------------------------------------------------------------- 경기 일정·승부 예측
+_PREDICT = re.compile(r"예측|이길까|이길\s?것|이길지|이겨|누가\s?이|승부|우세|전망|승률|질까|지겠")
+_SCHED = re.compile(r"일정|다음\s?경기|예정|남은\s?경기|앞으로|다가오|이번\s?주(말)?\s?경기|경기\s?(언제|일정)|언제\s?경기|스케줄|fixture", re.I)
+_PAST = re.compile(r"결과|지난|어제|했던|했어|넣었|기록|득점|골|어시")
+
+
+def _fx_entry(model, kickoff, home, away):
+    import predict as P
+
+    hk, ak = _TEAM_KO.get(home, home), _TEAM_KO.get(away, away)
+    pr = P.predict_match(model, home, away, hk, ak)
+    pr.update(home_ko=hk, away_ko=ak, kickoff=P.kst_label(kickoff) if kickoff else "")
+    return pr
+
+
+def _fixtures_result(question, team=None, limit=10):
+    import predict as P
+
+    model = P.current_model()
+    fx = P.fixtures(team=team, limit=limit)
+    if not fx:
+        return None
+    entries = [_fx_entry(model, k, h, a) for k, h, a in fx]
+    who = _TEAM_KO.get(team, team) if team else None
+    title = f"{who} 다음 경기" if who else "다가오는 경기"
+    sql = ("SELECT date, home_team, away_team FROM matches WHERE home_score IS NULL AND date >= (지금) "
+           + (f"AND (home_team = {_quote(team)} OR away_team = {_quote(team)}) " if team else "")
+           + f"ORDER BY date LIMIT {limit}\n-- 예측: predict.py (푸아송 모델, 최근 3년 경기)")
+    res = _base_result("fixtures", sql)
+    res["columns"] = ["한국 시각", "홈", "원정", "홈 승", "무", "원정 승", "예측"]
+    res["rows"] = [(e["kickoff"], e["home_ko"], e["away_ko"], f"{e['p_home']:.0%}", f"{e['p_draw']:.0%}",
+                    f"{e['p_away']:.0%}", e["verdict"]) for e in entries]
+    first = entries[0]
+    lead = f"{who}의 다음 경기 {len(entries)}개" if who else f"다가오는 프리미어리그 경기 {len(entries)}개"
+    res["answer"] = (
+        f"{lead}와 승부 예측입니다(한국 시각). 가장 가까운 경기는 {first['kickoff']} "
+        f"{first['home_ko']} 대 {_euro(first['away_ko'])}, 예측은 '{first['verdict']}'입니다."
+        "\n\n※ 예측은 과거 경기 결과로 계산한 확률이며 실제 결과와 다를 수 있습니다."
+    )
+    res["card"] = {"type": "fixtures", "title": title, "fixtures": entries}
+    res["followups"] = ([f"{who} 다음 경기 예측해줘"] if who else
+                        [f"{first['home_ko']} {first['away_ko']} 누가 이길까?"])
+    return res
+
+
+def _prediction_result(question, home, away):
+    import predict as P
+
+    model = P.current_model()
+    nxt = [f for f in P.fixtures(team=home, limit=60) if away in (f[1], f[2])]
+    kickoff = None
+    if nxt:
+        kickoff, home, away = nxt[0]
+    e = _fx_entry(model, kickoff, home, away)
+    e["form_home"], e["form_away"] = P.recent_form(home), P.recent_form(away)
+    hs, as_ = e["likely_score"]
+    when = f"{e['kickoff']} " if kickoff else "(일정에 없는 가상 대결, 앞 팀 홈 기준) "
+    sql = (f"-- 승부 예측: predict.py 푸아송 모델 (최근 3년 경기, 최근일수록 크게 반영)\n"
+           f"-- 대상: {home} (홈) vs {away} (원정)")
+    res = _base_result("prediction", sql)
+    res["columns"] = ["구분", e["home_ko"], "무승부", e["away_ko"]]
+    res["rows"] = [("승리 확률", f"{e['p_home']:.0%}", f"{e['p_draw']:.0%}", f"{e['p_away']:.0%}"),
+                   ("예상 득점", f"{e['xg_home']:.1f}", "", f"{e['xg_away']:.1f}")]
+    res["answer"] = (
+        f"{when}{e['home_ko']} 대 {e['away_ko']} 예측은 '{e['verdict']}'입니다. "
+        f"{e['home_ko']} 승 {e['p_home']:.0%}, 무승부 {e['p_draw']:.0%}, {e['away_ko']} 승 {e['p_away']:.0%}이고 "
+        f"가장 가능성 높은 스코어는 {hs}-{as_}입니다."
+        "\n\n※ 과거 경기 결과로 계산한 확률이며 실제 결과와 다를 수 있습니다. 부상·이적 등은 반영하지 않습니다."
+    )
+    res["card"] = dict(e, type="prediction")
+    res["followups"] = [f"{e['home_ko']} {e['away_ko']} 상대전적", f"{e['home_ko']} 다음 경기 일정"]
+    return res
+
+
+def _schedule_or_predict(q, teams, players):
+    """앞으로의 경기 일정·승부 예측 질문이면 결과, 아니면 None."""
+    pred, sched = bool(_PREDICT.search(q)), bool(_SCHED.search(q))
+    if players or not (pred or sched) or season_codes(q):
+        return None
+    if not pred and _PAST.search(q):  # '다음 경기 결과'가 아니라 '지난 경기 결과' 같은 과거 질문
+        return None
+    try:
+        if len(teams) == 2 and pred:
+            return _prediction_result(q, teams[0][2], teams[1][2])
+        if len(teams) == 1 and pred and re.search(r"다음|이번|예측|이길|승부|전망", q):
+            team = teams[0][2]
+            import predict as P
+
+            nxt = P.fixtures(team=team, limit=1)
+            if nxt:
+                k, h, a = nxt[0]
+                return _prediction_result(q, h, a)
+            return None
+        if len(teams) == 1 and sched:
+            return _fixtures_result(q, team=teams[0][2], limit=5)
+        if not teams and (sched or re.search(r"다음|이번\s?주|주말", q)):
+            return _fixtures_result(q, limit=10)
+    except Exception:
+        return None  # 예측에 문제가 생기면 기존 GPT 경로로
+    return None
+
+
 # ---------------------------------------------------------------- 진입점
 def try_fast_path(question: str) -> dict | None:
     """빠른 경로로 답할 수 있으면 결과 dict, 아니면 None(기존 GPT 경로로 진행)."""
     q = (question or "").strip()
     if not q:
         return None
+    # 앞으로의 경기 일정·승부 예측 (기간 표현 검사보다 먼저: '이번 주 경기 일정' 같은 질문)
+    ents0 = _entities(q)
+    sched = _schedule_or_predict(q, [e for e in ents0 if e[0] == "team"], [e for e in ents0 if e[0] == "player"])
+    if sched:
+        return sched
     # 기간 표현이 있거나 '시즌'이 '시즌별' 이외로 쓰였으면 기존 경로가 더 정확하다
     if season_codes(q) or _PERIOD.search(q):
         return None

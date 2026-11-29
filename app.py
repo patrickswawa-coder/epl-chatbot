@@ -15,6 +15,7 @@
 """
 
 import sqlite3
+from datetime import datetime
 from html import escape
 from pathlib import Path
 
@@ -498,6 +499,21 @@ QUICK_START = [
 
 
 @st.cache_data(ttl=600, show_spinner=False)
+def _upcoming_html(db_path: str, hour_key: str) -> str:
+    """첫 화면 '다가오는 경기' 상자 (가까운 5경기 + 승부 예측). 문제가 생기면 빈 문자열."""
+    try:
+        from fast_path import _fixtures_result
+
+        res = _fixtures_result("다가오는 경기", limit=5)
+        if not res:
+            return ""
+        html = card_html(res["card"]) or ""
+        return html.replace('<div class="pcard fxcard">', '<div class="upcoming">', 1)
+    except Exception:
+        return ""
+
+
+@st.cache_data(ttl=600, show_spinner=False)
 def _home_blocks(db_path: str) -> tuple[str, str]:
     return home_stats_html(home_numbers(db_path)), season_leaders_html(db_path)
 
@@ -532,6 +548,9 @@ if not _has_chat:
                     for j, q in enumerate(qs):
                         if st.button(q, key=f"qs_{n}_{j}", use_container_width=True):
                             st.session_state.pending_question = q
+    _up = _upcoming_html(str(DB_PATH), datetime.now().strftime("%Y-%m-%d %H"))
+    if _up:
+        st.markdown(_up, unsafe_allow_html=True)
     if _leaders_html:
         st.markdown(_leaders_html, unsafe_allow_html=True)
     st.markdown(

@@ -652,6 +652,49 @@ check(A, "비밀번호 설정이 없으면 로그인 불가", aa.try_login("x", 
 aa._reset_for_test()
 
 # ============================================================
+# 18. 경기 일정·승부 예측
+# ============================================================
+A = "18. 경기 일정·승부 예측"
+import predict as PR  # noqa: E402
+from fast_path import try_fast_path as _fp2  # noqa: E402
+
+played = PR.load_played()
+m_ = PR.fit(played, "2025-08-01")
+probs = PR.outcome_probs(*PR.expected_goals(m_, "Arsenal", "Southampton"))
+check(A, "홈 승·무·원정 승 확률 합이 1", abs(sum(probs) - 1) < 1e-9, " / ".join(f"{x:.2f}" for x in probs))
+pa = PR.predict_match(m_, "Arsenal", "Southampton", "아스널", "사우샘프턴")
+pb = PR.predict_match(m_, "Southampton", "Arsenal", "사우샘프턴", "아스널")
+check(A, "강팀 홈 경기는 승리 예상, 홈 이점 반영", pa["tier"] == "strong" and pa["fav"] == "home"
+      and pa["p_home"] > pb["p_away"], f"{pa['verdict']} {pa['p_home']:.0%} / 원정이면 {pb['p_away']:.0%}")
+future = [m for m in played if m[0] >= "2025-08-01"]
+check(A, "예측은 기준일 이후 경기를 쓰지 않음(미래 정보 차단)", m_.n_matches == len([m for m in played if "2022-08-01" <= m[0] < "2025-08-01"])
+      and len(future) > 0, f"{m_.n_matches}경기 사용")
+t_strong = PR.verdict(0.62, 0.15, "A", "B")
+t_lean = PR.verdict(0.50, 0.25, "A", "B")
+t_close = PR.verdict(0.38, 0.33, "A", "B")
+check(A, "판정 기준: 60% 이상 '승리 예상', 45% 이상 '우세', 그 외 '박빙'",
+      (t_strong[0], t_lean[0], t_close[0]) == ("strong", "lean", "close") and t_strong[1] == "A 승리 예상", f"{t_strong[1]} / {t_lean[1]} / {t_close[1]}")
+check(A, "영국 시각을 한국 시각으로(겨울 +9시간, 여름 +8시간)",
+      PR.kst_label("2026-11-29 16:30:00") == "11/30(월) 01:30" and PR.kst_label("2026-08-22 15:00:00") == "8/22(토) 23:00",
+      PR.kst_label("2026-11-29 16:30:00"))
+fx = PR.fixtures(limit=5, now_uk="2026-11-29 00:00:00")
+check(A, "아직 치르지 않은 앞으로의 경기만 가까운 순으로", len(fx) == 5 and fx[0][0] >= "2026-11-29" and fx == sorted(fx), fx[0][0][:16])
+r = _fp2("다음 경기 일정 알려줘")
+check(A, "'다음 경기 일정' → 일정 카드(GPT 호출 없음)", r and r["fast_path"] == "fixtures" and r["card"]["fixtures"], (r or {}).get("answer", "")[:30])
+r = _fp2("아스날 맨시티 누가 이길까?")
+check(A, "'아스날 맨시티 누가 이길까?' → 예측 카드", r and r["fast_path"] == "prediction"
+      and abs(r["card"]["p_home"] + r["card"]["p_draw"] + r["card"]["p_away"] - 1) < 1e-6, (r or {}).get("answer", "")[:30])
+r = _fp2("토트넘 남은 경기 일정")
+check(A, "팀 일정은 그 팀 경기만", r and all("토트넘" in (f["home_ko"] + f["away_ko"]) for f in r["card"]["fixtures"]))
+ok_past = all(_fp2(q) is None or _fp2(q)["fast_path"] not in ("fixtures", "prediction") for q in
+              ("아스날 맨시티 경기 결과 보여줘", "이번 시즌 리버풀 최근 경기 결과 보여줘", "2023-24 시즌 아스널 일정", "지난 경기 결과"))
+check(A, "지난 경기 결과·과거 시즌 질문은 예측으로 가로채지 않음", ok_past)
+ac._cache.clear()
+r = _fp2("아스날 맨시티 누가 이길까?")
+facts_p = ac.build_facts(r["card"])
+check(A, "예측 카드도 AI 해설 기록을 만듦(확률·예상 득점·최근 경기)", facts_p and "확률:" in facts_p["text"] and "예상 득점" in facts_p["text"])
+
+# ============================================================
 # 결과 출력·저장
 # ============================================================
 out = ROOT / "tests" / "functional_report.csv"

@@ -280,6 +280,63 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
 }
 .st-key-adminlink [data-testid="stPageLink"] a:hover * { color: var(--lime) !important; }
 .hero.compact { padding-bottom: .9rem; margin-bottom: 1.2rem; }
+/* 경기 일정·승부 예측 */
+.fxlist { padding: 0 1.6rem .4rem; }
+.fxrow { display: grid; grid-template-columns: 118px minmax(0, 1fr) minmax(150px, 1.3fr) minmax(0, 1fr) 128px; gap: .8rem; align-items: center; padding: .55rem 0; border-top: 1px solid var(--line); font-size: .9rem; color: var(--soft); }
+.fxrow .fxt { color: var(--mute); font-size: .8rem; }
+.fxrow .fxh { text-align: right; }
+.fxrow .fxh, .fxrow .fxa { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fxrow .fav { color: var(--text); font-weight: 700; }
+.pbar { display: flex; height: 22px; gap: 2px; }
+.pbar > div { display: flex; align-items: center; justify-content: center; min-width: 0; overflow: hidden; }
+.pbar span { font-family: var(--num); font-size: .9rem; letter-spacing: .04em; color: var(--ink); }
+.pbar .w { background: #5d7a6a; } .pbar .d { background: #34463c; } .pbar .l { background: #5d7a6a; }
+.pbar .d span { color: var(--soft); }
+.pbar .fav { background: var(--lime); }
+.vchip { display: inline-block; font-size: .74rem; padding: .18rem .5rem; border: 1px solid var(--line2); color: var(--soft); white-space: nowrap; text-align: center; }
+.vchip.strong { border-color: var(--lime); background: var(--lime); color: var(--ink); font-weight: 700; }
+.vchip.lean { border-color: var(--lime); color: var(--lime); }
+.vchip.close { color: var(--mute); }
+.pnote { font-size: .74rem; color: var(--mute); padding: .6rem 1.6rem 1rem; line-height: 1.6; }
+.pred-top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 1rem; padding: .6rem 1.6rem .4rem; }
+.pred-team.r { text-align: right; }
+.pred-team.fav .pcard-name { color: var(--lime); }
+.pred-mid .vchip { font-size: .9rem; padding: .35rem .8rem; }
+.pred-probs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); margin: .6rem 1.6rem 0; }
+.pred-probs .pp { background: var(--panel); text-align: center; padding: .7rem .3rem; }
+.pred-probs .pp b { display: block; font-family: var(--num); font-size: 2.4rem; line-height: 1; color: var(--text); font-weight: 400; }
+.pred-probs .pp.fav b { color: var(--lime); }
+.pred-probs .pp span { font-size: .78rem; color: var(--mute); }
+.pred-bar { padding: .6rem 1.6rem 0; }
+.pred-info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem 1.4rem; padding: .9rem 1.6rem .2rem; }
+.pred-info > div { display: flex; justify-content: space-between; gap: .6rem; border-top: 1px solid var(--line); padding-top: .45rem; font-size: .85rem; }
+.pred-info .k { color: var(--mute); }
+.pred-info .v { color: var(--text); font-family: var(--num); font-size: 1.05rem; letter-spacing: .04em; }
+.fm { display: inline-block; width: 1.35rem; text-align: center; margin-left: 2px; font-family: 'Noto Sans KR', sans-serif; font-size: .72rem; padding: .05rem 0; }
+.fm.W { background: var(--lime); color: var(--ink); } .fm.D { background: #34463c; color: var(--soft); } .fm.L { background: #5a2a2a; color: #f2d4d4; }
+.fm.none { width: auto; color: var(--mute); }
+[data-testid="stChatMessageContent"] .fxlist, [data-testid="stChatMessageContent"] .pnote { padding-left: 1.5rem; padding-right: 1.5rem; }
+.upcoming { background: var(--panel); border: 1px solid var(--line); margin: 1.4rem 0 .4rem; }
+.upcoming .pcard-head { padding: .9rem 1.1rem .3rem; }
+.upcoming .fxlist { padding: 0 1.1rem .2rem; }
+.upcoming .pnote { padding: .4rem 1.1rem .8rem; }
+@media (max-width: 640px) {
+    .fxrow { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "t t c" "h h a" "b b b"; gap: .3rem .5rem; }
+    .fxrow .fxt { grid-area: t; font-size: .72rem; }
+    .fxrow .vchip { grid-area: c; justify-self: end; }
+    .fxrow .fxh { grid-area: h; text-align: left; }
+    .fxrow .fxa { grid-area: a; text-align: right; }
+    .fxrow .pbar { grid-area: b; }
+    .fxlist, .pnote { padding-left: 1rem; padding-right: 1rem; }
+    .pred-top, .pred-bar, .pred-info { padding-left: 1rem; padding-right: 1rem; }
+    .pred-probs { margin: .6rem 1rem 0; }
+    .pred-probs .pp b { font-size: 1.9rem; }
+    .pred-top .pcard-name.sm { font-size: 1.35rem; word-break: keep-all; }
+    .pred-top { gap: .5rem; }
+    .pred-mid .vchip { font-size: .78rem; padding: .3rem .5rem; white-space: normal; max-width: 7.5rem; }
+    .pred-info { grid-template-columns: 1fr; }
+}
+
 /* AI 해설 상자 · 문서 근거(RAG) 출처 줄 */
 .ai-comment { border: 1px solid var(--line); border-left: 3px solid var(--lime); background: var(--panel); padding: .85rem 1.1rem; margin: .6rem 0 .4rem; }
 .ai-comment .h { display: flex; align-items: baseline; gap: .7rem; flex-wrap: wrap; margin-bottom: .35rem; }

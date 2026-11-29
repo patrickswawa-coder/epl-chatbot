@@ -130,6 +130,86 @@ def _h2h_html(card: dict) -> str:
     )
 
 
+# ---------------------------------------------------------------- 경기 일정·승부 예측
+_FORM_KO = {"W": "승", "D": "무", "L": "패"}
+
+
+def _pct(x: float) -> str:
+    return f"{round(x * 100)}%"
+
+
+def _probbar(p: dict, fav: str | None) -> str:
+    """홈 승·무승부·원정 승 확률 막대 (한 줄)."""
+    segs = []
+    for key, cls, val in (("home", "w", p["p_home"]), ("draw", "d", p["p_draw"]), ("away", "l", p["p_away"])):
+        hi = " fav" if key == fav else ""
+        segs.append(f'<div class="{cls}{hi}" style="flex:{max(val, 0.04):.3f} 1 0"><span>{_pct(val)}</span></div>')
+    return f'<div class="pbar">{"".join(segs)}</div>'
+
+
+def _chip(tier: str, text: str) -> str:
+    return f'<span class="vchip {tier}">{escape(text)}</span>'
+
+
+def _fixtures_html(card: dict) -> str:
+    rows = []
+    for f in card["fixtures"]:
+        rows.append(
+            f'<div class="fxrow"><span class="fxt">{escape(f["kickoff"])}</span>'
+            f'<span class="fxh{" fav" if f["fav"] == "home" else ""}">{escape(f["home_ko"])}</span>'
+            f'{_probbar(f, f["fav"])}'
+            f'<span class="fxa{" fav" if f["fav"] == "away" else ""}">{escape(f["away_ko"])}</span>'
+            f'{_chip(f["tier"], f["verdict"])}</div>'
+        )
+    title = card.get("title") or "다가오는 경기"
+    return (
+        '<div class="pcard fxcard">'
+        f'<div class="pcard-head"><div><div class="pcard-kicker">UPCOMING · {escape(title)}</div></div>'
+        '<div class="pcard-sub">한국 시각 · 막대는 홈 승 / 무 / 원정 승 확률</div></div>'
+        f'<div class="fxlist">{"".join(rows)}</div>'
+        '<div class="pnote">확률은 과거 경기 결과로 계산한 예측이며 실제 결과와 다를 수 있습니다. 부상·이적 등은 반영하지 않습니다.</div>'
+        "</div>"
+    )
+
+
+def _form_html(form: list[str]) -> str:
+    if not form:
+        return '<span class="fm none">기록 없음</span>'
+    return "".join(f'<span class="fm {r}">{_FORM_KO[r]}</span>' for r in form)
+
+
+def _prediction_html(card: dict) -> str:
+    p = card
+    fav = p["fav"]
+    when = f'{escape(p["kickoff"])} 킥오프' if p.get("kickoff") else "일정에 없는 가상 대결 (앞 팀 홈 경기 기준)"
+    hs, as_ = p["likely_score"]
+    return (
+        '<div class="pcard predcard">'
+        '<div class="pcard-head"><div><div class="pcard-kicker">MATCH PREDICTION · 과거 경기 기반 확률</div></div>'
+        f'<div class="pcard-sub">{when}</div></div>'
+        '<div class="pred-top">'
+        f'<div class="pred-team{" fav" if fav == "home" else ""}"><div class="pcard-name sm">{escape(p["home_ko"])}</div><div class="pcard-en">HOME</div></div>'
+        f'<div class="pred-mid">{_chip(p["tier"], p["verdict"])}</div>'
+        f'<div class="pred-team r{" fav" if fav == "away" else ""}"><div class="pcard-name sm">{escape(p["away_ko"])}</div><div class="pcard-en">AWAY</div></div>'
+        "</div>"
+        '<div class="pred-probs">'
+        f'<div class="pp{" fav" if fav == "home" else ""}"><b>{_pct(p["p_home"])}</b><span>{escape(p["home_ko"])} 승</span></div>'
+        f'<div class="pp"><b>{_pct(p["p_draw"])}</b><span>무승부</span></div>'
+        f'<div class="pp{" fav" if fav == "away" else ""}"><b>{_pct(p["p_away"])}</b><span>{escape(p["away_ko"])} 승</span></div>'
+        "</div>"
+        f'<div class="pred-bar">{_probbar(p, fav)}</div>'
+        '<div class="pred-info">'
+        f'<div><span class="k">예상 득점</span><span class="v">{p["xg_home"]:.1f} : {p["xg_away"]:.1f}</span></div>'
+        f'<div><span class="k">가장 가능성 높은 스코어</span><span class="v">{hs} - {as_}</span></div>'
+        f'<div><span class="k">{escape(p["home_ko"])} 최근 5경기</span><span class="v">{_form_html(p["form_home"])}</span></div>'
+        f'<div><span class="k">{escape(p["away_ko"])} 최근 5경기</span><span class="v">{_form_html(p["form_away"])}</span></div>'
+        "</div>"
+        '<div class="pnote">푸아송 모델: 팀별 공격·수비력과 홈 이점을 최근 3년 경기로 계산(최근 경기일수록 크게 반영). '
+        '확률 예측이며 실제 결과와 다를 수 있습니다. 부상·이적 등은 반영하지 않습니다.</div>'
+        "</div>"
+    )
+
+
 def card_html(card: dict | None) -> str | None:
     """카드 데이터 -> HTML. 알 수 없는 유형이면 None."""
     if not card:
@@ -141,4 +221,8 @@ def card_html(card: dict | None) -> str | None:
         return _compare_html(card)
     if kind == "h2h":
         return _h2h_html(card)
+    if kind == "fixtures":
+        return _fixtures_html(card)
+    if kind == "prediction":
+        return _prediction_html(card)
     return None

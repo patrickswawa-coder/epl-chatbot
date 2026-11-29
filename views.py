@@ -52,18 +52,24 @@ def meta_html(result: dict) -> str:
         return ""
     tags = []
     src = result.get("answer_source")
-    if src == "db":
+    predicted = result.get("fast_path") in ("fixtures", "prediction")
+    if predicted:
+        tags.append('<span class="ok">통계 예측 · 과거 경기 기반</span>')
+        tags.append("<span>GPT 없이 예측 모델로 계산</span>")
+    elif src == "db":
         tags.append('<span class="ok">DB 조회 결과</span>')
     elif src == "gpt_fallback":
         tags.append('<span class="warn">GPT 일반 지식 · 참고용</span>')
     elif src == "rag":
         tags.append('<span class="ok">문서 근거 답변</span>')
         tags.append(f"<span>문서 {len(result.get('sources') or [])}개 검색</span>")
-    if result.get("fast_path"):
+    if predicted:
+        pass
+    elif result.get("fast_path"):
         tags.append("<span>빠른 경로 · 고정 SQL</span>")
     elif result.get("sql"):
         tags.append("<span>AI가 만든 SQL</span>")
-    if result.get("rows"):
+    if result.get("rows") and not predicted:
         tags.append(f"<span>{len(result['rows'])}행 조회</span>")
     ms = result.get("elapsed_ms")
     if isinstance(ms, (int, float)) and ms > 0:

@@ -15,7 +15,7 @@ import sqlite3
 from database.aliases import PLAYERS, TEAMS
 from database.db_utils import DB_PATH, EVENT_SEASON_FROM, MATCH_SEASON_FROM
 
-SUPPORTED = {"profile", "seasons", "compare", "h2h"}
+SUPPORTED = {"profile", "seasons", "compare", "h2h", "prediction"}
 _PLAYER_KO = {db: ko for ko, _, db in PLAYERS}
 _TEAM_KO = {db: ko for ko, _, db in TEAMS}
 _cache: dict[str, dict] = {}
@@ -28,6 +28,7 @@ SYSTEM_PROMPT = """
 2. 숫자는 [기록]에 있는 값을 그대로 쓰세요. 새로 계산한 비율·평균·합계·차이는 쓰지 마세요.
 3. 3~4문장, 한 문단. 기사처럼 자연스럽게 쓰되 과장하지 마세요. 목록·마크다운·이모지는 쓰지 마세요.
 4. 기록 기간(예: "2014-15 시즌 이후 기록 기준")을 한 번 언급하세요.
+5. 승부 예측 기록이면 결과를 단정하지 말고 '가능성이 높다', '우세하다'처럼 확률로 표현하세요.
 """.strip()
 
 
@@ -117,6 +118,9 @@ def build_facts(card: dict) -> dict | None:
             lines.append(f"두 선수의 통산 골 차이: {abs(a['goals'] - b['goals'])}")
             lines.append(f"두 선수의 통산 어시스트 차이: {abs(a['assists'] - b['assists'])}")
             key = f"{a['name_en']}|{b['name_en']}"
+        elif kind == "prediction":
+            lines = _prediction_lines(conn, card)
+            key = f"pred|{card['home']}|{card['away']}|{card.get('kickoff', '')}"
         else:  # h2h
             lines = _h2h_lines(conn, card)
             key = f"{card['a_en']}|{card['b_en']}"
@@ -124,6 +128,31 @@ def build_facts(card: dict) -> dict | None:
         conn.close()
     text = "\n".join(f"- {line}" for line in lines)
     return {"kind": kind, "key": key, "text": text}
+
+
+def _prediction_lines(conn, card: dict) -> list[str]:
+    h, a = card["home_ko"], card["away_ko"]
+    ko = {"W": "승", "D": "무", "L": "패"}
+    pct = lambda x: f"{round(x * 100)}%"  # noqa: E731
+    lines = [
+        "기록 기간: 최근 3년 프리미어리그 경기 결과로 계산한 확률 예측 (실제 결과와 다를 수 있음, 부상·이적 미반영)",
+        f"경기: {card.get('kickoff') or '일정에 없는 가상 대결'} {h}(홈) 대 {a}(원정)",
+        f"예측 판정: {card['verdict']}",
+        f"확률: {h} 승 {pct(card['p_home'])}, 무승부 {pct(card['p_draw'])}, {a} 승 {pct(card['p_away'])}",
+        f"예상 득점: {h} {card['xg_home']:.1f}골, {a} {card['xg_away']:.1f}골",
+        f"가장 가능성 높은 스코어: {card['likely_score'][0]}-{card['likely_score'][1]}",
+    ]
+    for name, form in ((h, card.get("form_home")), (a, card.get("form_away"))):
+        if form:
+            lines.append(f"{name} 최근 경기(최신순): " + " ".join(ko[r] for r in form)
+                         + f" ({form.count('W')}승 {form.count('D')}무 {form.count('L')}패)")
+    rows = conn.execute(
+        "SELECT date, home_team, away_team, home_score, away_score FROM matches "
+        "WHERE ((home_team = ? AND away_team = ?) OR (home_team = ? AND away_team = ?)) AND home_score IS NOT NULL "
+        "ORDER BY date DESC LIMIT 3", (card["home"], card["away"], card["away"], card["home"])).fetchall()
+    if rows:
+        lines.append("최근 맞대결: " + " / ".join(f"{d[:10]} {_team(x)} {hs}-{as_} {_team(y)}" for d, x, y, hs, as_ in rows))
+    return lines
 
 
 def _h2h_lines(conn, card: dict) -> list[str]:
