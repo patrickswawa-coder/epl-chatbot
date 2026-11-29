@@ -591,6 +591,29 @@ check(A, "범위 밖 판정 후: 챗봇 질문은 문서 답변, 비트코인은
       r1["answer_source"] == "rag" and r2["error_code"] == "E02", f"{r1['answer_source']} / {r2['error_code']}")
 
 # ============================================================
+# 16. 경기 목록 요약 검사 (배포 앱 점검 중 발견: 6승 3무 2패를 5승 3무 3패로 답함)
+# ============================================================
+A = "16. 경기 목록 요약 검사"
+from views import matchlist_html  # noqa: E402
+import pandas as _pd  # noqa: E402
+
+LCOLS = ["match_label", "home_score", "away_score"]
+LROWS = [("2026-11-22 16:30:00 Liverpool vs Manchester United", 4, 0), ("2026-11-08 14:00:00 Crystal Palace vs Liverpool", 1, 3),
+         ("2026-11-01 15:00:00 Liverpool vs Arsenal", 0, 1), ("2026-09-12 15:00:00 Liverpool vs Fulham", 0, 0)]
+Q = "이번 시즌 리버풀 최근 경기 결과 보여줘"
+fixed = t.fix_record_claim(Q, LCOLS, LROWS, "리버풀은 최근 4경기에서 1승 1무 2패입니다.")
+check(A, "GPT가 센 승·무·패가 틀리면 코드가 센 값으로 바꿈", "2승 1무 1패" in fixed, fixed)
+same = t.fix_record_claim(Q, LCOLS, LROWS, "리버풀은 최근 4경기에서 2승 1무 1패입니다.")
+check(A, "맞게 센 요약은 그대로 둠", same.endswith("2승 1무 1패입니다."))
+check(A, "바꾼 요약 때문에 숫자 검증(E07)에 걸리지 않음", t._verify_with_record(Q, LCOLS, LROWS, fixed))
+HCOLS = ["date", "home_team", "away_team", "home_score", "away_score"]
+HROWS = [("2026-11-22", "Liverpool", "Manchester United", 4, 0), ("2026-11-01", "Liverpool", "Arsenal", 0, 1)]
+check(A, "팀 칸이 나뉜 경기 목록도 검사", "1승 0무 1패" in t.fix_record_claim("리버풀 경기 결과", HCOLS, HROWS, "1승 1무 0패입니다."))
+check(A, "팀이 두 개면(맞대결) 판단하지 않음", t.fix_record_claim("리버풀 맨유 경기", HCOLS, HROWS, "1승 1무 0패") == "1승 1무 0패")
+html_ = matchlist_html(_pd.DataFrame(LROWS, columns=LCOLS))
+check(A, "날짜·팀을 한 칸으로 합친 결과도 경기 목록으로 표시", bool(html_) and "4 - 0" in html_ and "리버풀" in html_)
+
+# ============================================================
 # 결과 출력·저장
 # ============================================================
 out = ROOT / "tests" / "functional_report.csv"

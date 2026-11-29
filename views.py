@@ -136,8 +136,16 @@ def matchlist_html(df: pd.DataFrame, limit: int = 10) -> str | None:
     ht = _find(cols, "home", any_of=("team", "club")) or ("home" if "home" in cols else None)
     at = _find(cols, "away", any_of=("team", "club")) or ("away" if "away" in cols else None)
     dt = _find(cols, "date")
-    if not (hs and as_ and ht and at) or hs in (ht, at) or as_ in (ht, at):
+    label = _find(cols, "label") if not (ht and at) else None
+    if not (hs and as_ and (ht and at or label)) or hs in (ht, at) or as_ in (ht, at):
         return None
+    if label:  # "2026-11-22 16:30:00 Liverpool vs Manchester United" 처럼 한 칸에 합친 경우
+        parts = df[label].astype(str).str.extract(
+            r"^\s*(\d{4}-\d{2}-\d{2})(?:[ T][\d:]+)?\s+(.+?)\s+vs\.?\s+(.+?)\s*$")
+        if parts.isna().any().any():
+            return None
+        df = df.assign(_d=parts[0], _h=parts[1], _a=parts[2])
+        dt, ht, at = "_d", "_h", "_a"
     rows = []
     for _, r in df.head(limit).iterrows():
         try:

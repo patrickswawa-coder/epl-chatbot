@@ -28,6 +28,8 @@ from openai import (
 )
 
 from database.aliases import (
+    ALIAS,
+    _FIND,
     expand_for_answer,
     expand_for_sql,
     mentioned_kinds,
@@ -711,6 +713,74 @@ def _format_simple_result(
 # ============================================================
 # 7. 조회 결과 → 자연어
 # ============================================================
+
+# ------------------------------------------------------------
+# 경기 목록 답변의 승·무·패 요약 검사
+# GPT가 경기 목록을 보고 "5승 3무 3패"처럼 직접 세면 틀릴 수 있다(실제 6승 3무 2패였던 사례).
+# 숫자 대조 검증은 5·3이 스코어로 결과 표에 있어 통과시키므로, 코드가 목록을 다시 세어 고친다.
+# ------------------------------------------------------------
+_RECORD_RE = re.compile(r"(\d+)\s*승\s*(\d+)\s*무\s*(\d+)\s*패")
+_LABEL_RE = re.compile(r"^\s*\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?\s+(.+?)\s+vs\.?\s+(.+?)\s*$")
+
+
+def match_rows(columns: list, rows: list) -> list[tuple[str, str, int, int]] | None:
+    """조회 결과가 경기 목록이면 [(홈팀, 원정팀, 홈 득점, 원정 득점)]을, 아니면 None."""
+    cols = [str(c).lower() for c in columns]
+
+    def find(*must, any_of=()):
+        for i, c in enumerate(cols):
+            if all(m in c for m in must) and (not any_of or any(a in c for a in any_of)):
+                return i
+        return None
+
+    hs, as_ = find("home", any_of=("score", "goal")), find("away", any_of=("score", "goal"))
+    if hs is None or as_ is None:
+        return None
+    ht, at = find("home", "team"), find("away", "team")
+    label = find("label") if ht is None or at is None else None
+    out = []
+    for r in rows:
+        try:
+            h, a = int(r[hs]), int(r[as_])
+        except (TypeError, ValueError):
+            continue
+        if ht is not None and at is not None:
+            out.append((str(r[ht]), str(r[at]), h, a))
+        elif label is not None:
+            m = _LABEL_RE.match(str(r[label]))
+            if not m:
+                return None
+            out.append((m.group(1), m.group(2), h, a))
+        else:
+            return None
+    return out or None
+
+
+def fix_record_claim(question: str, columns: list, rows: list, answer: str) -> str:
+    """답변 속 'N승 N무 N패'가 경기 목록과 다르면 코드가 센 값으로 바꾼다."""
+    if not answer or not _RECORD_RE.search(answer):
+        return answer
+    games = match_rows(columns, rows)
+    teams = [m.group(0) for m in _FIND.finditer(question) if ALIAS[m.group(0)][0] == "team"]
+    dbs = list(dict.fromkeys(ALIAS[t][2] for t in teams))
+    if not games or len(dbs) != 1:
+        return answer
+    team = dbs[0]
+    w = d = l = 0
+    for home, away, h, a in games:
+        if team not in (home, away):
+            return answer  # 다른 팀 경기가 섞여 있으면 판단하지 않는다
+        mine, theirs = (h, a) if home == team else (a, h)
+        w, d, l = w + (mine > theirs), d + (mine == theirs), l + (mine < theirs)
+    return _RECORD_RE.sub(f"{w}승 {d}무 {l}패", answer)
+
+
+def _verify_with_record(question: str, columns: list, rows: list, answer: str) -> bool:
+    """숫자 대조 검증. 경기 목록의 승·무·패 요약은 fix_record_claim()이 코드로 센 값이므로 대조에서 뺀다."""
+    if match_rows(columns, rows):
+        answer = _RECORD_RE.sub("", answer)
+    return verify_answer(question, columns, rows, answer)
+
 
 def summarize_result(
     question: str,
@@ -1613,11 +1683,11 @@ def answer_question(
         result["answer_source"] = "db"
     else:
         try:
-            answer_text = summarize_result(question, columns, rows)
-            if not verify_answer(question, columns, rows, answer_text):
+            answer_text = fix_record_claim(question, columns, rows, summarize_result(question, columns, rows))
+            if not _verify_with_record(question, columns, rows, answer_text):
                 # 근거 없는 숫자가 섞였으면 한 번 더 요약 -> 그래도 틀리면 결과를 그대로 보여준다.
-                answer_text = summarize_result(question, columns, rows)
-                if not verify_answer(question, columns, rows, answer_text):
+                answer_text = fix_record_claim(question, columns, rows, summarize_result(question, columns, rows))
+                if not _verify_with_record(question, columns, rows, answer_text):
                     answer_text = _fallback_answer(columns, rows)
                     result["error_code"] = "E07"
                     result["answer"] = answer_text + "\n\n" + error_message("E07")
