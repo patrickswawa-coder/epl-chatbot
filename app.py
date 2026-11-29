@@ -40,7 +40,7 @@ st.set_page_config(
     page_title="EPL 데이터 챗봇",
     page_icon="⚽",
     layout="wide",
-    initial_sidebar_state="auto",
+    initial_sidebar_state="collapsed",
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -182,12 +182,8 @@ def render_insight(insight: str | None) -> None:
     )
 
 
-def render_answer(result: dict, answer_text: str, idx: int | None = None) -> None:
-    """
-    답변 한 개를 그린다. 방금 받은 답변과 대화 기록 속 답변이 같은 모양이 되도록
-    두 곳 모두 이 함수만 사용한다.
-    (예전에는 차트를 방금 받은 답변에만 그려서, 화면이 새로 고쳐지면 사라졌다)
-    """
+def render_answer(result: dict, answer_text: str, idx: int | None = None, is_last: bool = False) -> None:
+    """답 먼저, 근거는 아래, 마지막에 이어서 물어보기."""
     result = result or {}
 
     if result.get("error"):
@@ -200,36 +196,37 @@ def render_answer(result: dict, answer_text: str, idx: int | None = None) -> Non
     meta = meta_html(result)
     if meta:
         st.markdown(meta, unsafe_allow_html=True)
-
     render_fallback_badge(result.get("answer_source"))
-    has_card = render_card(result)
+
+    card = card_html(result.get("card"))
+    has_card = bool(card)
     if not has_card:
         render_scoreboard(result, answer_text)
     st.markdown(answer_text)
     render_insight(result.get("insight"))
+
+    rows = result.get("rows") or []
+    df = pd.DataFrame(rows, columns=result.get("columns")) if rows else None
+    table_shown = False
+    if has_card:
+        st.markdown(card, unsafe_allow_html=True)
+    elif df is not None:
+        visual = matchlist_html(df) or leaderboard_html(df)
+        if visual:
+            st.markdown(visual, unsafe_allow_html=True)
+        elif 2 <= len(df) <= 8:
+            render_result_table(df)
+            table_shown = True
     render_sources(result)
     render_commentary(result, idx)
 
-    rows = result.get("rows") or []
-    if rows:
-        df = pd.DataFrame(rows, columns=result.get("columns"))
-        visual = None if has_card else (matchlist_html(df) or leaderboard_html(df))
-        if visual:
-            # 순위·경기 목록은 바로 보이게 하고, 원본 표는 접어서 함께 제공
-            st.markdown(visual, unsafe_allow_html=True)
-            with st.expander(f"조회 결과 보기 ({len(df)}행)"):
-                render_result_table(df)
-        elif not has_card and 2 <= len(df) <= 8:
+    if df is not None and not table_shown:
+        with st.expander(f"근거 데이터 표 보기 ({len(df)}행)"):
             render_result_table(df)
-        else:
-            with st.expander(f"조회 결과 보기 ({len(df)}행)"):
-                render_result_table(df)
-
     if result.get("sql"):
-        with st.expander("생성된 SQL 보기"):
+        with st.expander("AI가 사용한 조회 명령(SQL) 보기"):
             render_sql_block(result.get("sql", ""))
 
-    # 데이터가 없을 때 (GPT 지식 기반 답변이거나 E04 안내문이 이미 답변에 있으면 제외)
     if (
         not rows
         and result.get("answer_source") not in ("gpt_fallback", "rag")
@@ -239,6 +236,20 @@ def render_answer(result: dict, answer_text: str, idx: int | None = None) -> Non
             "조건에 맞는 데이터가 없습니다. "
             "선수명, 팀명, 시즌 등을 조금 다르게 표현해보세요."
         )
+
+    if is_last:
+        render_next(result, idx)
+
+
+def render_next(result: dict, idx: int | None) -> None:
+    """답변 바로 아래 '이어서 물어보기' 버튼 (예전에는 사이드바에 있었다)."""
+    fus = [q for q in (result.get("followups") or []) if q][:3]
+    if idx is None or not fus:
+        return
+    st.markdown('<div class="next-label">NEXT<b>이어서 물어보기</b></div>', unsafe_allow_html=True)
+    with _hbox(f"nextq_{idx}"):
+        for j, q in enumerate(fus):
+            st.button(q, key=f"nq_{idx}_{j}", on_click=_ask, args=(q,))
 
 
 def render_sources(result: dict) -> None:
@@ -366,6 +377,24 @@ if "followup_questions" not in st.session_state:
     st.session_state.followup_questions = []
 
 
+def _ask(q: str) -> None:
+    st.session_state.pending_question = q
+
+
+def _hbox(key: str):
+    """버튼을 가로로 늘어놓고 넘치면 다음 줄로 (가로 배치가 없는 옛 Streamlit이면 세로로 쌓는다)."""
+    try:
+        return st.container(key=key, horizontal=True, wrap=True, gap="small")
+    except TypeError:
+        return st.container(key=key)
+
+
+def _submit_home(key: str) -> None:
+    q = (st.session_state.get(key) or "").strip()
+    if q:
+        st.session_state.pending_question = q[:200]
+
+
 def _go_home() -> None:
     """제목(EPL 챗봇)을 누르면 대화를 비우고 첫 화면으로 돌아간다 (대화 초기화와 같다)."""
     st.session_state.messages = []
@@ -380,45 +409,6 @@ def _go_home() -> None:
 with st.sidebar:
     st.markdown('<div class="brand-kicker">PREMIER LEAGUE DATA</div>', unsafe_allow_html=True)
     st.button("EPL 챗봇", key="brand_home", on_click=_go_home, help="처음 화면으로 돌아가기")
-
-    # 추천 질문 10개를 성격별로 묶어 보여준다 (축구를 잘 몰라도 고르기 쉽게)
-    example_groups = [
-        ("선수 기록", [
-            "손흥민 프로필 보여줘",
-            "살라 골 몇 개야?",
-            "해리 케인 시즌별 골 수",
-            "손흥민의 골이 가장 많이 나온 시간대는?",
-        ]),
-        ("비교 · 상대전적", [
-            "손흥민이랑 케인 비교해줘",
-            "아스날 맨시티 상대전적",
-            "토트넘 아스날 상대전적",
-            "아스날과 맨시티의 경기 결과를 보여줘",
-        ]),
-        ("순위", [
-            "골을 가장 많이 넣은 선수 10명 보여줘",
-            "어시스트를 가장 많이 한 선수는 누구야?",
-        ]),
-    ]
-
-    # 후속 질문(방금 대화 기반)은 위에 보여주되, 추천 질문은 항상 함께 남겨 둔다.
-    # 축구를 잘 모르는 사람도 버튼만 눌러 물어볼 수 있게 하기 위함.
-    if st.session_state.followup_questions:
-        st.markdown('<div class="side-label">NEXT · 이어서 물어보기</div>', unsafe_allow_html=True)
-
-        for i, followup in enumerate(st.session_state.followup_questions):
-            if st.button(f"{i + 1:02d}   {followup}", use_container_width=True, key=f"followup_{i}"):
-                st.session_state.pending_question = followup
-
-    st.markdown('<div class="side-label">TRY ASKING · 추천 질문</div>', unsafe_allow_html=True)
-
-    i = 0
-    for group_name, questions in example_groups:
-        st.markdown(f'<div class="side-group">{group_name}</div>', unsafe_allow_html=True)
-        for example in questions:
-            if st.button(f"{i + 1:02d}   {example}", use_container_width=True, key=f"example_{i}"):
-                st.session_state.pending_question = example
-            i += 1
 
     stats = get_db_stats()
 
@@ -456,26 +446,14 @@ with st.sidebar:
 with st.container(key="adminlink"):
     st.page_link("pages/admin.py", label="관리자")
 
-_has_chat = bool(st.session_state.messages)
+_has_chat = bool(st.session_state.messages) or bool(st.session_state.get("pending_question"))
 
 if _has_chat:
     # 대화가 시작되면 헤더를 줄여 답변이 더 많이 보이게 한다. 제목을 누르면 첫 화면으로 돌아간다.
     with st.container(key="herohome"):
         st.markdown('<p class="home-kicker">ASK · QUERY · ANSWER</p>', unsafe_allow_html=True)
         st.button("EPL 데이터 챗봇", key="home_title", on_click=_go_home, help="처음 화면으로 돌아가기")
-else:
-    st.markdown(
-        '<div class="hero">'
-        '<p class="hero-kicker">ASK · QUERY · ANSWER</p>'
-        '<p class="hero-title">EPL 데이터 챗봇</p>'
-        '<p class="hero-subtitle">평소 쓰는 말로 물어보면 '
-        '<b>GPT가 SQL(조회 명령)을 만들고, 실제 경기 기록 DB에서 찾아</b> 답합니다.</p>'
-        '<div class="hero-chips">'
-        '<span><b>01</b>질문 이해</span><span><b>02</b>SQL 생성·검증</span>'
-        '<span><b>03</b>DB 조회</span><span><b>04</b>숫자 대조 후 답변</span>'
-        '</div></div>',
-        unsafe_allow_html=True,
-    )
+
 
 
 # =========================================================
@@ -489,15 +467,47 @@ if _live:
 
 
 QUICK_START = [
-    ("PLAYER", "선수 기록", "골·어시스트·시즌별 기록을 카드로", [
-        "손흥민 프로필 보여줘", "살라 골 몇 개야?"]),
-    ("COMPARE", "선수 비교", "두 선수의 기록을 나란히", [
-        "손흥민이랑 케인 비교해줘", "해리 케인 시즌별 골 수"]),
-    ("HEAD TO HEAD", "팀 상대전적", "두 팀의 승·무·패와 최근 경기", [
-        "아스날 맨시티 상대전적", "토트넘 아스날 상대전적"]),
-    ("RANKING", "순위", "가장 많이 넣고, 가장 많이 도운 선수", [
-        "골을 가장 많이 넣은 선수 10명 보여줘", "어시스트를 가장 많이 한 선수는 누구야?"]),
+    ("PLAYER", "선수 기록", "손흥민 골 몇 개야?"),
+    ("COMPARE", "선수 비교", "손흥민이랑 케인 비교해줘"),
+    ("PREDICT", "일정 · 승부 예측", "아스날 다음 경기 누가 이길까?"),
+    ("HEAD TO HEAD", "팀 상대전적", "아스날 맨시티 상대전적"),
+    ("HISTORY", "과거 시즌", "2003-04 시즌 아스널 몇 번 이겼어?"),
+    ("RULES", "규칙 · 제도", "오프사이드가 뭐야?"),
 ]
+
+DEMO_HTML = (
+    '<div class="sec-label">EXAMPLES<b>질문하면 이렇게 답해요</b></div>'
+    '<div class="demo-grid">'
+    '<div class="demo"><div class="demo-q">손흥민 골 몇 개야?</div><div class="demo-a">'
+    '<div class="meta-row"><span class="ok">DB 조회 결과</span><span>숫자 검증</span></div>'
+    '<div class="score-row"><span class="score-num">127</span><span class="score-unit">골</span></div>'
+    '<div class="demo-t">손흥민 선수의 프리미어리그 통산 득점은 127골입니다.</div></div></div>'
+    '<div class="demo"><div class="demo-q">아스날 맨시티 누가 이길까?</div><div class="demo-a">'
+    '<div class="meta-row"><span class="ok">통계 예측 · 과거 경기 기반</span></div>'
+    '<div class="demo-big">아스널 <em>우세</em></div>'
+    '<div class="pbar"><div class="w fav" style="flex:48 1 0"><span>48%</span></div>'
+    '<div class="d" style="flex:28 1 0"><span>28%</span></div>'
+    '<div class="l" style="flex:24 1 0"><span>24%</span></div></div>'
+    '<div class="demo-cap"><span>아스널 승</span><span>무승부</span><span>맨시티 승</span></div></div></div>'
+    '<div class="demo"><div class="demo-q">오프사이드가 뭐야?</div><div class="demo-a">'
+    '<div class="meta-row"><span class="ok">문서 근거 답변</span></div>'
+    '<div class="demo-t">공격 선수가 공과 뒤에서 두 번째 수비수보다 상대 골라인에 더 가까이 있는 상태예요. '
+    '그 위치에서 플레이에 관여할 때 반칙이 돼요.</div>'
+    '<div class="doc-src"><span class="k">SOURCES</span>경기 규칙 › 오프사이드</div></div></div>'
+    '</div>'
+)
+
+STEPS_HTML = (
+    '<div class="sec-label">HOW IT WORKS<b>답이 만들어지는 3단계</b></div>'
+    '<div class="steps3">'
+    '<div><span class="n">01</span><b>평소 말투로 질문</b>'
+    '<p>“손흥민 골 몇 개야?”처럼 편하게 쓰면 돼요. 별명과 줄임말도 알아들어요.</p></div>'
+    '<div><span class="n">02</span><b>실제 기록에서 찾기</b>'
+    '<p>AI가 SQL(조회 명령)을 만들어 경기 기록 DB에서 직접 찾아요.</p></div>'
+    '<div><span class="n">03</span><b>숫자까지 다시 확인</b>'
+    '<p>답 속 숫자를 조회 결과와 맞춰 보고, 근거 표와 SQL도 함께 보여 드려요.</p></div>'
+    '</div>'
+)
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -516,8 +526,8 @@ def _upcoming_html(db_path: str, hour_key: str) -> str:
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def _home_blocks(db_path: str) -> tuple[str, str]:
-    return home_stats_html(home_numbers(db_path)), season_leaders_html(db_path)
+def _home_blocks(db_path: str) -> tuple[dict, str]:
+    return home_numbers(db_path), season_leaders_html(db_path)
 
 
 if not _has_chat:
@@ -537,37 +547,54 @@ if not _has_chat:
             import streamlit.components.v1 as components
 
             components.html(_scroll_js, height=0)
-    _stats_html, _leaders_html = _home_blocks(str(DB_PATH))
-    st.markdown(_stats_html, unsafe_allow_html=True)
+    _nums, _leaders_html = _home_blocks(str(DB_PATH))
+    _last = (_nums.get("last_date") or "")[5:].replace("-", ".")
     st.markdown(
-        '<div class="sec-label">START HERE<b>눌러서 바로 물어보기</b></div>',
+        '<div class="hero2">'
+        f'<div class="pill"><i></i>2000-01 시즌부터 {_nums["matches"]:,}경기 · {_last} 경기까지 반영 · 매일 업데이트</div>'
+        '<div class="kick">ASK · QUERY · ANSWER</div>'
+        '<div class="t">궁금한 EPL 기록,<br><em>그냥 물어보세요</em></div>'
+        '<div class="s">선수·팀·경기 기록을 실제 데이터에서 찾아 근거와 함께 답해 드려요.</div>'
+        '</div>',
         unsafe_allow_html=True,
     )
-    for row_start in (0, 2):
-        cols = st.columns(2)
-        for col, (kicker, title, desc, qs) in zip(cols, QUICK_START[row_start:row_start + 2]):
-            n = QUICK_START.index((kicker, title, desc, qs))
-            with col:
-                with st.container(key=f"qs_card_{n}"):
-                    st.markdown(
-                        f'<div class="qs-kicker">{kicker}</div>'
-                        f'<div class="qs-title">{title}</div>'
-                        f'<div class="qs-desc">{desc}</div>',
-                        unsafe_allow_html=True,
-                    )
-                    for j, q in enumerate(qs):
-                        if st.button(q, key=f"qs_{n}_{j}", use_container_width=True):
-                            st.session_state.pending_question = q
+    # 첫 화면의 큰 질문창 (대화가 시작되면 지금처럼 아래 고정 입력창을 쓴다)
+    with st.container(key="hero_search"):
+        st.chat_input(
+            "예) 손흥민 골 몇 개야?", key="home_q", max_chars=200,
+            on_submit=_submit_home, args=("home_q",),
+        )
+    st.markdown(
+        '<div class="hero-hint">평소 말투 그대로 써도 돼요 · 별명(쏘니, 덕배, 맨유)도 알아들어요</div>',
+        unsafe_allow_html=True,
+    )
+
+    st.markdown(
+        '<div class="sec-label">TRY ASKING<b>이렇게 물어볼 수 있어요 · 누르면 바로 질문돼요</b></div>',
+        unsafe_allow_html=True,
+    )
+    with _hbox("qs_grid"):
+        for n, (kicker, title, q) in enumerate(QUICK_START):
+            with st.container(key=f"qs_card_{n}"):
+                st.markdown(
+                    f'<div class="qs-kicker">{kicker}</div><div class="qs-title">{title}</div>',
+                    unsafe_allow_html=True,
+                )
+                st.button(f"“{q}”", key=f"qs_{n}", on_click=_ask, args=(q,), use_container_width=True)
+
+    st.markdown(DEMO_HTML, unsafe_allow_html=True)
+    st.markdown(STEPS_HTML, unsafe_allow_html=True)
+
     _up = _upcoming_html(str(DB_PATH), datetime.now().strftime("%Y-%m-%d %H"))
-    if _up:
-        st.markdown(_up, unsafe_allow_html=True)
-    if _leaders_html:
-        st.markdown(_leaders_html, unsafe_allow_html=True)
-    st.markdown(
-        '<div class="hint-line">아래 입력창에 직접 질문해도 됩니다. '
-        '예: “살라는 몇 골 넣었어?”, “2021-22 시즌 첼시 경기 결과”</div>',
-        unsafe_allow_html=True,
-    )
+    _cl, _cr = st.columns([3, 2], gap="medium")
+    with _cl:
+        with st.container(key="home_fx"):
+            if _up:
+                st.markdown(_up, unsafe_allow_html=True)
+    with _cr:
+        with st.container(key="home_lead"):
+            if _leaders_html:
+                st.markdown(_leaders_html, unsafe_allow_html=True)
 
 
 # =========================================================
@@ -577,7 +604,7 @@ if not _has_chat:
 for _i, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
         if msg["role"] == "assistant" and msg.get("result"):
-            render_answer(msg["result"], msg["content"], _i)
+            render_answer(msg["result"], msg["content"], _i, is_last=(_i == len(st.session_state.messages) - 1))
         else:
             st.markdown(msg["content"])
 
@@ -587,8 +614,8 @@ for _i, msg in enumerate(st.session_state.messages):
 # =========================================================
 
 typed_question = st.chat_input(
-    "예: 손흥민의 득점 수를 알려줘 (200자 이내)",
-)
+    "이어서 물어보세요 (200자 이내)",
+) if _has_chat else None
 
 pending_question = st.session_state.pop("pending_question", None)
 question = typed_question or pending_question
@@ -671,7 +698,7 @@ if question:
         else:
             assistant_text = result.get("answer") or "조회 결과가 없습니다."
 
-        render_answer(result, assistant_text)
+        render_answer(result, assistant_text, len(st.session_state.messages), is_last=True)
 
         if result.get("error"):
             error_lower = str(result["error"]).lower()
