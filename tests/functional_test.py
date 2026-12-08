@@ -517,7 +517,10 @@ fc = FakeChat("손흥민은 통산 130골.", "손흥민은 통산 131골.")
 r = ac.generate_commentary(cards["profile"], chat=fc)
 check(A, "두 번 다 틀리면 해설을 보여주지 않음", not r["ok"] and ("130" in r["error"] or "131" in r["error"]), r["error"][:40])
 ac._cache.clear()
-fc = FakeChat("아스널과 맨체스터 시티는 2000-01 시즌 이후 50경기에서 맞붙었습니다. 아스널이 19승, 맨체스터 시티가 20승을 거뒀습니다.")
+# 숫자는 지금 DB의 상대전적 카드에서 가져온다 (매일 갱신으로 경기 수가 늘어도 테스트가 깨지지 않게)
+_h = cards["h2h"]
+fc = FakeChat(f"아스널과 맨체스터 시티는 2000-01 시즌 이후 {_h['total']}경기에서 맞붙었습니다. "
+              f"아스널이 {_h['w']}승, 맨체스터 시티가 {_h['l']}승을 거뒀습니다.")
 r = ac.generate_commentary(cards["h2h"], chat=fc)
 check(A, "상대전적 해설도 같은 방식으로 검증", r["ok"], r["text"][:30])
 _orig_default = ac._default_chat
