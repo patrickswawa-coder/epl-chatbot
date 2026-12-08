@@ -8,6 +8,8 @@
   - 선수 1명 + "시즌별 골"                 -> seasons  (카드)
   - 선수 2명 + "비교"                      -> compare  (카드)
   - 팀 2개   + "상대전적/맞대결/전적"       -> h2h      (카드)
+  - 선수 1명 + "티어/등급"                 -> tier     (티어 카드, tiers.py가 계산)
+  - "티어표", "S티어 선수", 선수 2명 이상 + "티어" -> tier_table (티어표 카드)
 
 안전 규칙
   - 질문에 시즌·연도·"이번/최근" 같은 기간 표현이나 홈/원정/상대 같은 추가 조건이 있으면 처리하지 않는다.
@@ -44,6 +46,9 @@ _PROFILE = re.compile(r"프로필|소개|기록|스탯|성적|알려|정보")
 _SEASONS = re.compile(r"시즌\s?별|매\s?시즌|해마다|연도별|년도별")
 _COMPARE = re.compile(r"비교|대결|누가\s?더\s?(많|넣)|둘\s?중|중\s?.*더\s?(많|넣)")
 _H2H = re.compile(r"상대\s?전적|맞대결|전적|h2h|H2H")
+_TIER = re.compile(r"티어|등급")
+_TIER_LETTER = re.compile(r"(?<![A-Za-z])([SABCsabc])\s?(?:티어|등급|급)")
+_TIER_HOW = re.compile(r"기준|어떻게|계산|방식|뭐야|무엇|설명|산정")
 
 _PLAYER_EN = {db: ko for ko, _, db in PLAYERS}
 _TEAM_KO = {db: ko for ko, _, db in TEAMS}
@@ -492,6 +497,125 @@ def _schedule_or_predict(q, teams, players):
     return None
 
 
+# ---------------------------------------------------------------- 선수 티어
+_TIER_TABLE_B_LIMIT = 30  # 전체 티어표에서 B티어는 위에서 이만큼만 칩으로 보여 준다
+
+
+def _tier_method() -> str:
+    import tiers as T
+
+    parts = ", ".join(f"{label} {round(w * 100)}%" for _, label, w, _ in T.METRICS)
+    return (f"티어는 2014-15 시즌 이후 공격포인트(골+도움) {T.MIN_POINTS}개 이상인 선수를 {parts}로 점수를 매겨 "
+            "순위 상위 4%는 S, 15%까지 A, 40%까지 B, 나머지는 C로 나눈 것입니다.")
+
+
+def _tier_note(period: bool) -> str:
+    note = ("\n\n※ 출전 시간·수비 기록이 없어 공격 기여만 평가합니다. "
+            "2014-15 시즌 이후 기록 기준입니다.")
+    if period:
+        note += " 티어는 시즌별이 아니라 전체 기간 기록으로 계산합니다."
+    lag = goal_note()
+    return note + (f"\n\n{lag}" if lag else "")
+
+
+def _tier_row(p: dict) -> tuple:
+    return (p["rank"], p["ko"], p["tier"], p["score"], p["goals"], p["assists"])
+
+
+def _tier_chip(p: dict, hi: set) -> dict:
+    return {"name": p["name"], "ko": p["ko"], "score": p["score"], "hi": p["name"] in hi}
+
+
+def _tier_table(q: str, tiers_wanted: list[str], highlight: set, answer: str, period: bool) -> dict:
+    import tiers as T
+
+    data = T.load()
+    rows_out, groups = [], []
+    for t in tiers_wanted:
+        members = T.by_tier(t)
+        shown = members
+        if len(tiers_wanted) > 1 and t == "B":
+            shown = members[:_TIER_TABLE_B_LIMIT] + [p for p in members[_TIER_TABLE_B_LIMIT:] if p["name"] in highlight]
+        groups.append({"tier": t, "range": T.TIER_RANGE[t], "count": data["counts"][t],
+                       "players": [_tier_chip(p, highlight) for p in shown], "more": data["counts"][t] - len(shown)})
+        rows_out.extend(_tier_row(p) for p in members)
+    res = _base_result("tier_table", T.SOURCE_SQL)
+    res["columns"] = ["순위", "선수", "티어", "점수", "골", "도움"]
+    res["rows"] = rows_out
+    res["answer"] = answer + "\n\n" + _tier_method() + _tier_note(period)
+    res["card"] = {"type": "tier_table", "groups": groups, "total": data["total"],
+                   "hidden_c": data["counts"]["C"] if "C" not in tiers_wanted else 0}
+    hi_names = [data["by_name"][n]["ko"] for n in highlight if n in data["by_name"]]
+    res["followups"] = ([f"{n} 티어 알려줘" for n in hi_names[:2]]
+                        or [f"{data['players'][0]['ko']} 티어 알려줘", "A티어 선수 보여줘"])
+    return res
+
+
+def _tier_player(q: str, ko: str, db: str, period: bool) -> dict | None:
+    import tiers as T
+
+    p = T.player(db)
+    if not p:
+        pts = T.points(db)
+        if not pts:
+            return None  # DB에 기록이 없는 선수: 기존 경로가 이름 확인 안내를 한다
+        res = _base_result("tier", T.SOURCE_SQL)
+        res["columns"], res["rows"] = ["선수", "공격포인트"], [(ko, pts)]
+        res["answer"] = (f"{ko} 선수는 2014-15 시즌 이후 공격포인트(골+도움)가 {pts}개라 "
+                         f"티어 대상({T.MIN_POINTS}개 이상)이 아닙니다." + _tier_note(period))
+        res["followups"] = [f"{ko} 알려줘", "티어표 보여줘"]
+        return res
+    data = T.load()
+    res = _base_result("tier", T.SOURCE_SQL)
+    res["columns"] = ["티어", "점수", "순위", "골", "도움", "최고 시즌 공격포인트", "시즌 평균 공격포인트"]
+    res["rows"] = [(p["tier"], p["score"], p["rank"], p["goals"], p["assists"], p["peak"], round(p["avg"], 1))]
+    strong = max(T.METRICS, key=lambda m: p["metrics"][m[0]])
+    res["answer"] = (
+        f"{ko} 선수는 **{p['tier']}티어**입니다. 종합 점수 {p['score']}점으로 "
+        f"티어 대상 {data['total']}명 중 {p['rank']}위이고, 가장 높은 지표는 {strong[1]}({p['metrics'][strong[0]]}점)입니다."
+        + ("\n\n" + _tier_method() if _TIER_HOW.search(q) else "") + _tier_note(period)
+    )
+    res["card"] = {
+        "type": "tier", "name_ko": ko, "name_en": db, "team_ko": p["team_ko"], "tier": p["tier"],
+        "score": p["score"], "rank": p["rank"], "total": data["total"],
+        "metrics": [{"label": label, "weight": round(w * 100), "desc": desc, "value": p["metrics"][key]}
+                    for key, label, w, desc in T.METRICS],
+        "goals": p["goals"], "assists": p["assists"], "peak": p["peak"], "peak_season": p["peak_season"],
+        "avg": round(p["avg"], 1), "by_season": p["by_season"],
+    }
+    res["followups"] = [f"{p['tier']}티어 선수 보여줘", f"{ko} 알려줘"]
+    return res
+
+
+def _tier_result(q: str, players: list, teams: list) -> dict | None:
+    """티어 질문이면 결과, 아니면 None."""
+    if teams or not _TIER.search(_FIND.sub(" ", q)):
+        return None
+    import tiers as T
+
+    if not T.load()["total"]:
+        return None
+    period = bool(season_codes(q) or _PERIOD.search(q))
+    if len(players) == 1:
+        return _tier_player(q, players[0][1], players[0][2], period)
+    letter = _TIER_LETTER.search(q)
+    if players:
+        found = [(ko, T.player(db)) for _, ko, db in players]
+        parts = [f"{ko} {p['tier']}티어({p['score']}점, {p['rank']}위)" if p else f"{ko} 티어 대상 아님"
+                 for ko, p in found]
+        return _tier_table(q, ["S", "A", "B"], {db for _, _, db in players},
+                           "티어 비교: " + ", ".join(parts) + "입니다.", period)
+    if letter:
+        t = letter.group(1).upper()
+        members = T.by_tier(t)
+        names = ", ".join(p["ko"] for p in members[:5])
+        return _tier_table(q, [t], set(),
+                           f"{t}티어는 {len(members)}명입니다. 점수가 높은 선수는 {names} 순입니다.", period)
+    top = T.load()["players"][:5]
+    return _tier_table(q, ["S", "A", "B"], set(),
+                       "선수 티어표입니다. 1위부터 " + ", ".join(p["ko"] for p in top) + " 순입니다.", period)
+
+
 # ---------------------------------------------------------------- 진입점
 def try_fast_path(question: str) -> dict | None:
     """빠른 경로로 답할 수 있으면 결과 dict, 아니면 None(기존 GPT 경로로 진행)."""
@@ -503,6 +627,13 @@ def try_fast_path(question: str) -> dict | None:
     sched = _schedule_or_predict(q, [e for e in ents0 if e[0] == "team"], [e for e in ents0 if e[0] == "player"])
     if sched:
         return sched
+    # 선수 티어 (기간 표현 검사보다 먼저: 티어는 전체 기간 기록으로 계산하고 그 사실을 안내한다)
+    try:
+        tier = _tier_result(q, [e for e in ents0 if e[0] == "player"], [e for e in ents0 if e[0] == "team"])
+    except Exception:
+        tier = None  # 티어 계산에 문제가 생기면 기존 경로로
+    if tier:
+        return tier
     # 기간 표현이 있거나 '시즌'이 '시즌별' 이외로 쓰였으면 기존 경로가 더 정확하다
     if season_codes(q) or _PERIOD.search(q):
         return None

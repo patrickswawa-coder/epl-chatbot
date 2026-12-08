@@ -553,6 +553,57 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
     [class*="st-key-qs_card_"] .stButton > button p::after { content: ""; }
     .demo-grid, .steps3 { grid-template-columns: 1fr; }
 }
+
+/* 선수 티어 (cards.py _tier_html / _tier_table_html) */
+.tbadge { display: inline-flex; align-items: center; justify-content: center; width: 2.4rem; height: 2.4rem; font-family: var(--num); font-size: 1.7rem; line-height: 1; flex: none; }
+.tbadge.big { width: 4.4rem; height: 4.4rem; font-size: 3.2rem; }
+.tbadge.ts, .tlead.ts { background: var(--lime); color: var(--ink); }
+.tbadge.ta, .tlead.ta { background: var(--text); color: var(--ink); }
+.tbadge.tb, .tlead.tb { background: var(--line2); color: var(--text); }
+.tbadge.tc, .tlead.tc { background: var(--line); color: var(--soft); }
+.tier-id { display: flex; align-items: center; gap: 1rem; min-width: 0; }
+.tier-score { display: flex; flex-direction: column; align-items: flex-end; }
+.tier-score .k { font-family: var(--num); letter-spacing: .22em; font-size: .8rem; color: var(--mute); }
+.tier-score .v { font-family: var(--num); font-size: 3.6rem; line-height: .9; color: var(--lime); }
+.tier-score .r { font-size: .8rem; color: var(--soft); }
+.tier-score .r b { color: var(--text); }
+.stat4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border-top: 1px solid var(--line); }
+.stat4 .cell { background: var(--panel); padding: 1rem 1.2rem; }
+.stat4 .n { font-family: var(--num); font-size: 2.8rem; line-height: .9; color: var(--text); }
+.stat4 .l { font-size: .76rem; color: var(--mute); margin-top: .3rem; }
+.tmets { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .9rem 1.6rem; }
+.tmet-h { display: flex; justify-content: space-between; gap: .5rem; font-size: .84rem; color: var(--soft); }
+.tmet-h i { font-style: normal; color: var(--mute); }
+.tmet-h b { font-family: var(--num); font-weight: 400; font-size: 1.15rem; color: var(--text); }
+.tmet-track { height: 8px; background: var(--line); margin: .3rem 0; }
+.tmet-fill { height: 8px; background: #7E9488; }
+.tmet-fill.hi { background: var(--lime); }
+.tmet-d { font-size: .72rem; color: var(--mute); }
+.trows { display: flex; flex-direction: column; gap: .6rem; padding: 0 1.6rem .4rem; }
+.trow { display: flex; background: #0D1C15; border: 1px solid var(--line); }
+.tlead { width: 5.6rem; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; padding: .7rem .4rem; font-size: .72rem; text-align: center; }
+.tlead b { font-family: var(--num); font-weight: 400; font-size: 2.8rem; line-height: 1; }
+.tchips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: .45rem; align-content: flex-start; padding: .8rem; }
+.tchip { display: inline-flex; align-items: center; gap: .6rem; padding: .45rem .75rem; border: 1px solid #35574A; border-radius: 4px; background: #152A20; }
+.tchip b { font-size: .95rem; font-weight: 700; letter-spacing: -.01em; color: #F4F7F1; }
+.tchip i { font-style: normal; font-family: var(--num); font-size: .95rem; letter-spacing: .04em; color: #A9BCB1; padding-left: .6rem; border-left: 1px solid #35574A; }
+.tchip.on { background: var(--lime); border-color: var(--lime); }
+.tchip.on b, .tchip.on i { color: var(--ink); }
+.tchip.on i { border-left-color: rgba(7, 17, 13, .35); }
+.tmore { align-self: center; font-size: .82rem; color: var(--mute); padding: 0 .4rem; }
+@media (max-width: 640px) {
+    .tbadge.big { width: 3.4rem; height: 3.4rem; font-size: 2.5rem; }
+    .tier-score { align-items: flex-start; }
+    .tier-score .v { font-size: 2.8rem; }
+    .stat4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat4 .cell { padding: .8rem; }
+    .stat4 .n { font-size: 2.2rem; }
+    .trows { padding: 0 1rem .4rem; }
+    .trow { flex-direction: column; }
+    .tlead { width: auto; flex-direction: row; gap: .6rem; justify-content: flex-start; padding: .4rem .8rem; }
+    .tlead b { font-size: 1.8rem; }
+    .tchip b { font-size: .88rem; }
+}
 </style>
 """.replace("__PITCH__", _PITCH_SVG)
 )
