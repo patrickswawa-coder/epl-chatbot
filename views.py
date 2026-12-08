@@ -66,6 +66,8 @@ def meta_html(result: dict) -> str:
         tags.append(f"<span>문서 {len(result.get('sources') or [])}개 검색</span>")
     if predicted:
         pass
+    elif result.get("fast_path") in ("tier", "tier_table"):
+        tags.append("<span>티어 계산 · GPT 없이 DB 기록으로</span>")
     elif result.get("fast_path"):
         tags.append("<span>빠른 경로 · 고정 SQL</span>")
     elif result.get("sql"):

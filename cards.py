@@ -1,4 +1,4 @@
-"""빠른 경로 결과 카드(프로필·시즌별 골·선수 비교·팀 상대전적)를 HTML 문자열로 만든다.
+"""빠른 경로 결과 카드(프로필·시즌별 골·선수 비교·팀 상대전적·선수 티어)를 HTML 문자열로 만든다.
 
 주의: st.markdown으로 그릴 때 빈 줄이나 4칸 이상 들여쓰기가 있으면 코드 블록으로 깨지므로
 모든 HTML은 줄바꿈 없이 한 줄로 이어 붙인다. 스타일은 theme.py의 .pcard 계열 클래스.
@@ -210,6 +210,85 @@ def _prediction_html(card: dict) -> str:
     )
 
 
+def _tier_badge(tier: str, big: bool = False) -> str:
+    return f'<span class="tbadge t{tier.lower()}{" big" if big else ""}">{escape(tier)}</span>'
+
+
+def _tier_html(card: dict) -> str:
+    """선수 한 명의 티어 카드: 티어·점수·순위, 다섯 지표 막대, 핵심 기록, 시즌별 공격포인트."""
+    metrics = "".join(
+        f'<div class="tmet"><div class="tmet-h"><span>{escape(m["label"])} <i>· {m["weight"]}%</i></span>'
+        f'<b>{m["value"]}</b></div>'
+        f'<div class="tmet-track"><div class="tmet-fill{" hi" if m["value"] >= 80 else ""}" style="width:{max(2, m["value"])}%"></div></div>'
+        f'<div class="tmet-d">{escape(m["desc"])}</div></div>'
+        for m in card["metrics"]
+    )
+    seasons = card.get("by_season") or []
+    top = max((g + a for _, g, a in seasons), default=0) or 1
+    bars = []
+    for code, g, a in seasons:
+        v = g + a
+        hi = " hi" if v == card["peak"] else ""
+        bars.append(
+            f'<div class="bcol"><span class="bv{hi}">{v}</span>'
+            f'<div class="btrack"><div class="bfill{hi}" style="height:{max(4, round(v / top * 100))}%"></div></div>'
+            f'<span class="bl{hi}"><span class="long">{code[:2]}-{code[2:]}</span><span class="short">{code[2:]}</span></span></div>'
+        )
+    stats = (
+        '<div class="stat4">'
+        f'<div class="cell"><div class="n hi">{_fmt(card["goals"])}</div><div class="l">골</div></div>'
+        f'<div class="cell"><div class="n">{_fmt(card["assists"])}</div><div class="l">도움</div></div>'
+        f'<div class="cell"><div class="n">{_fmt(card["peak"])}</div><div class="l">최고 시즌 ({_season_long(card["peak_season"])[2:]})</div></div>'
+        f'<div class="cell"><div class="n">{card["avg"]}</div><div class="l">시즌 평균</div></div></div>'
+    )
+    return (
+        '<div class="pcard tiercard">'
+        '<div class="pcard-head"><div class="tier-id">'
+        f'{_tier_badge(card["tier"], big=True)}<div>'
+        '<div class="pcard-kicker">PLAYER TIER · 공격 기여 티어</div>'
+        f'<div class="pcard-name">{escape(card["name_ko"])}</div>'
+        f'<div class="pcard-en">{escape(card["name_en"].upper())}</div></div></div>'
+        f'<div class="tier-score"><span class="k">TOTAL SCORE</span><span class="v">{card["score"]}</span>'
+        f'<span class="r">{card["total"]}명 중 <b>{card["rank"]}위</b></span></div></div>'
+        f'{stats}'
+        f'<div class="pcard-sec"><div class="tmets">{metrics}</div></div>'
+        '<div class="pcard-sec"><div class="pcard-kicker mute">POINTS BY SEASON · 시즌별 공격포인트</div>'
+        f'<div class="bars">{"".join(bars)}</div>'
+        '<div class="bnote">시즌 종료 연도 기준 (예: 22 = 2021-22)</div></div>'
+        f'<div class="pnote">주 소속 {escape(card.get("team_ko") or "-")} · 출전 시간·수비 기록이 없어 공격 기여만 평가합니다. '
+        '2014-15 시즌 이후 기록 기준.</div>'
+        "</div>"
+    )
+
+
+def _tier_table_html(card: dict) -> str:
+    """티어표: 티어마다 한 줄, 선수 이름 칩(점수 포함)."""
+    rows = []
+    for grp in card["groups"]:
+        chips = "".join(
+            f'<span class="tchip{" on" if p["hi"] else ""}"><b>{escape(p["ko"])}</b><i>{p["score"]:.1f}</i></span>'
+            for p in grp["players"]
+        )
+        more = f'<span class="tmore">외 {grp["more"]}명</span>' if grp["more"] > 0 else ""
+        rows.append(
+            '<div class="trow">'
+            f'<div class="tlead t{grp["tier"].lower()}"><b>{escape(grp["tier"])}</b>'
+            f'<span>{escape(grp["range"])}</span><span>{grp["count"]}명</span></div>'
+            f'<div class="tchips">{chips}{more}</div></div>'
+        )
+    hidden = card.get("hidden_c") or 0
+    tail = f"C티어 {hidden}명은 생략했습니다. " if hidden else ""
+    return (
+        '<div class="pcard tiertable">'
+        '<div class="pcard-head"><div><div class="pcard-kicker">PLAYER TIERS · 공격 기여 티어</div>'
+        '<div class="pcard-name sm">선수 티어표</div></div>'
+        f'<div class="pcard-sub">공격포인트 20개 이상 {card["total"]}명<br>2014-15 시즌 이후 기록 기준</div></div>'
+        f'<div class="trows">{"".join(rows)}</div>'
+        f'<div class="pnote">{tail}숫자는 100점 만점 종합 점수입니다. 출전 시간·수비 기록이 없어 공격 기여만 평가합니다.</div>'
+        "</div>"
+    )
+
+
 def card_html(card: dict | None) -> str | None:
     """카드 데이터 -> HTML. 알 수 없는 유형이면 None."""
     if not card:
@@ -225,4 +304,8 @@ def card_html(card: dict | None) -> str | None:
         return _fixtures_html(card)
     if kind == "prediction":
         return _prediction_html(card)
+    if kind == "tier":
+        return _tier_html(card)
+    if kind == "tier_table":
+        return _tier_table_html(card)
     return None
